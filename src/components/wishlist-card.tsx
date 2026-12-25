@@ -1,7 +1,8 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Button, Card } from "@heroui/react";
 import { PlusIcon, TrashIcon } from "@heroicons/react/24/outline";
 
+import { ConfirmModal } from "@/components/confirm-modal.tsx";
 import { CourseChangesNotice } from "@/components/course-changes-notice.tsx";
 import { DataTable } from "@/components/data-table.tsx";
 import { buildCourseColumns } from "@/components/course-columns.tsx";
@@ -45,6 +46,7 @@ export const WishlistCard = ({
   const { scheduleYms, addCourse } = useSelectedCourses();
   const { defaultCode, displayNameOf } = useYms();
   const t = useT();
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const nameOf = (course: PartialCourse) =>
     t(course.name, course.nameEn || course.name);
   // 能不能把收藏升級成課表，問的是課表那一邊的閘門。
@@ -106,9 +108,27 @@ export const WishlistCard = ({
             )}
           </span>
         </div>
-        <Button size="sm" variant="tertiary" onPress={clearWishlist}>
+        <Button
+          size="sm"
+          variant="tertiary"
+          onPress={() => setConfirmClearOpen(true)}
+        >
           {t("清空收藏", "Clear saved")}
         </Button>
+        <ConfirmModal
+          confirmLabel={t("清空", "Clear")}
+          isOpen={confirmClearOpen}
+          title={t("清空收藏？", "Clear saved courses?")}
+          onConfirm={clearWishlist}
+          onOpenChange={setConfirmClearOpen}
+        >
+          {t(
+            `將移除目前收藏的 ${wishlist.length} 門課程，且無法復原。`,
+            wishlist.length === 1
+              ? "This removes the 1 course you have saved and cannot be undone."
+              : `This removes all ${wishlist.length} courses you have saved and cannot be undone.`,
+          )}
+        </ConfirmModal>
       </Card.Header>
       <Card.Content className="flex flex-col gap-3">
         {isStale ? (

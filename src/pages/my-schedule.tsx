@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router";
-import { Button, Card, Link, Modal } from "@heroui/react";
+import { Button, Card, Link } from "@heroui/react";
 import {
   TrashIcon,
   ShareIcon,
@@ -21,6 +21,7 @@ import { DataTable } from "@/components/data-table.tsx";
 import { buildCourseColumns } from "@/components/course-columns.tsx";
 import { EmptyState, Notice } from "@/components/states.tsx";
 import { PageSection } from "@/components/panel.tsx";
+import { ConfirmModal } from "@/components/confirm-modal.tsx";
 import { CourseChangesNotice } from "@/components/course-changes-notice.tsx";
 import { ShareScheduleModal } from "@/components/share-schedule-modal.tsx";
 import { ScheduleSummary } from "@/components/schedule-summary.tsx";
@@ -267,49 +268,20 @@ export const MySchedulePage = () => {
               />
             )}
 
-            <Modal>
-              <Modal.Backdrop
-                isOpen={confirmClearOpen}
-                onOpenChange={setConfirmClearOpen}
-              >
-                <Modal.Container>
-                  <Modal.Dialog>
-                    <Modal.Header>
-                      <Modal.Heading>
-                        {t("清空所有課程？", "Clear all courses?")}
-                      </Modal.Heading>
-                    </Modal.Header>
-                    <Modal.Body>
-                      <p className="text-muted">
-                        {t(
-                          `將移除目前已選的 ${courses.length} 門課程，且無法復原。`,
-                          courses.length === 1
-                            ? "This removes the 1 course you have selected and cannot be undone."
-                            : `This removes all ${courses.length} courses you have selected and cannot be undone.`,
-                        )}
-                      </p>
-                    </Modal.Body>
-                    <Modal.Footer>
-                      <Button
-                        variant="tertiary"
-                        onPress={() => setConfirmClearOpen(false)}
-                      >
-                        {t("取消", "Cancel")}
-                      </Button>
-                      <Button
-                        variant="danger"
-                        onPress={() => {
-                          clearAll();
-                          setConfirmClearOpen(false);
-                        }}
-                      >
-                        {t("清空", "Clear")}
-                      </Button>
-                    </Modal.Footer>
-                  </Modal.Dialog>
-                </Modal.Container>
-              </Modal.Backdrop>
-            </Modal>
+            <ConfirmModal
+              confirmLabel={t("清空", "Clear")}
+              isOpen={confirmClearOpen}
+              title={t("清空所有課程？", "Clear all courses?")}
+              onConfirm={clearAll}
+              onOpenChange={setConfirmClearOpen}
+            >
+              {t(
+                `將移除目前已選的 ${courses.length} 門課程，且無法復原。`,
+                courses.length === 1
+                  ? "This removes the 1 course you have selected and cannot be undone."
+                  : `This removes all ${courses.length} courses you have selected and cannot be undone.`,
+              )}
+            </ConfirmModal>
           </div>
         )}
       </PageSection>
