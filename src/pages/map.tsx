@@ -1,6 +1,6 @@
 import { Tabs } from "@heroui/react";
 import { MapPinIcon } from "@heroicons/react/24/outline";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import clsx from "clsx";
 
@@ -25,14 +25,18 @@ const BuildingCard = ({
   buildings,
   title,
   activeBuilding,
-  onBuildingChange,
+  pinnedBuilding,
+  onHover,
+  onPin,
   layout,
   className,
 }: {
   buildings: BuildingCode[];
   title: string;
-  activeBuilding?: string | null;
-  onBuildingChange?: (id: string | null) => void;
+  activeBuilding: string | null;
+  pinnedBuilding: string | null;
+  onHover: (id: string | null) => void;
+  onPin: (id: string | null) => void;
   /**
    * 用來判斷哪些項目畫在圖上。「校外場地」「其它」這類沒有位置的代碼留在清單裡
    * 但不可點 —— highlight 沒有對象，就不要給互動的假象。
@@ -87,13 +91,14 @@ const BuildingCard = ({
           }
 
           const isActive = activeBuilding === building.id;
+          const isPinned = pinnedBuilding === building.id;
 
           return (
             // A real button: hover alone made the map unusable by keyboard and
             // on touch, where the hint text was even hidden to admit as much.
             <button
               key={building.code + building.name}
-              aria-pressed={isActive}
+              aria-pressed={isPinned}
               className={clsx(
                 "rounded-md p-4 text-left transition-colors",
                 isActive
@@ -101,10 +106,15 @@ const BuildingCard = ({
                   : "bg-background-secondary hover:bg-surface-secondary",
               )}
               type="button"
-              onClick={() => onBuildingChange?.(isActive ? null : building.id)}
-              onFocus={() => onBuildingChange?.(building.id)}
-              onMouseEnter={() => onBuildingChange?.(building.id)}
-              onMouseLeave={() => onBuildingChange?.(null)}
+              onClick={() => onPin(isPinned ? null : building.id)}
+              // 只有滑鼠才有「滑過」。觸控點一下會先補送 mouseenter 與 focus，用
+              // 它們選取的話，緊接著的 click 會把剛選到的又切掉。
+              onPointerEnter={(event) => {
+                if (event.pointerType === "mouse") onHover(building.id);
+              }}
+              onPointerLeave={(event) => {
+                if (event.pointerType === "mouse") onHover(null);
+              }}
             >
               {content}
             </button>
@@ -150,11 +160,23 @@ export const MapPage = () => {
         campus.buildings.find((building) => building.code === code)?.id ?? null,
     };
   });
-  // 滑過／聚焦是暫時的，從連結帶進來的那一棟是釘住的：滑鼠移開之後要回到它，
-  // 而不是變成什麼都沒選。
+  // 滑過／聚焦是暫時的，點選清單或從連結帶進來的那一棟是釘住的：滑鼠移開之後
+  // 要回到它，而不是變成什麼都沒選。
   const [hoveredBuilding, setHoveredBuilding] = useState<string | null>(null);
   const [pinnedBuilding, setPinnedBuilding] = useState(initial.buildingId);
   const activeBuilding = hoveredBuilding ?? pinnedBuilding;
+  const planRef = useRef<HTMLDivElement>(null);
+
+  const pinBuilding = (id: string | null) => {
+    setPinnedBuilding(id);
+    // 不清掉的話，再點一次取消時還會因為「滑過」而繼續標示。
+    setHoveredBuilding(null);
+
+    // 手機上平面圖在清單上方，點清單時多半已經捲出畫面；看得到就不會動。
+    if (id) {
+      planRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  };
 
   return (
     <DefaultLayout>
@@ -189,13 +211,17 @@ export const MapPage = () => {
                   buildings={[...campus.buildings]}
                   className="col-span-1"
                   layout={campus.layout}
+                  pinnedBuilding={pinnedBuilding}
                   title={campusName(campus.name, t)}
-                  onBuildingChange={setHoveredBuilding}
+                  onHover={setHoveredBuilding}
+                  onPin={pinBuilding}
                 />
                 <CampusFloorPlan
+                  ref={planRef}
                   aspect={campus.aspect}
                   // 手機上地圖排在清單前面：清單有九項，地圖排後面要捲三個螢幕才看得到。
-                  className="order-first col-span-2 md:order-none"
+                  // scroll-mt-20：捲過來時避開 sticky 的 navbar。
+                  className="order-first col-span-2 scroll-mt-20 md:order-none"
                   title={t(
                     `${campus.name}平面圖`,
                     `${campusName(campus.name, t)} plan`,

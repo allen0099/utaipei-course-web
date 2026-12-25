@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 
 import clsx from "clsx";
 
@@ -6,11 +6,16 @@ import clsx from "clsx";
 export const Panel = ({
   children,
   className,
+  ref,
 }: {
   children: ReactNode;
   className?: string;
+  ref?: Ref<HTMLDivElement>;
 }) => (
-  <div className={clsx("rounded-lg border border-border p-6", className)}>
+  <div
+    ref={ref}
+    className={clsx("rounded-lg border border-border p-6", className)}
+  >
     {children}
   </div>
 );

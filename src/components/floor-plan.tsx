@@ -1,4 +1,4 @@
-import { ReactNode, useState } from "react";
+import { ReactNode, Ref, useState } from "react";
 import { Modal, Button } from "@heroui/react";
 import { ArrowsPointingOutIcon } from "@heroicons/react/24/outline";
 
@@ -12,6 +12,7 @@ interface CampusFloorPlanProps {
   /** 圖的長寬比（Tailwind class），跟 layout 的 viewBox 一致才不會留白。 */
   aspect?: string;
   className?: string;
+  ref?: Ref<HTMLDivElement>;
 }
 
 export function CampusFloorPlan({
@@ -19,12 +20,13 @@ export function CampusFloorPlan({
   children,
   aspect = "aspect-[1.22/1]",
   className,
+  ref,
 }: CampusFloorPlanProps) {
   const [isOpen, setIsOpen] = useState(false);
   const t = useT();
 
   return (
-    <Panel className={className}>
+    <Panel ref={ref} className={className}>
       <h2
         className={sectionTitle({ size: "md", align: "center", class: "mb-4" })}
       >
