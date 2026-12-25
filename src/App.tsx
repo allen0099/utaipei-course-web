@@ -49,7 +49,7 @@ function App() {
   }, [pathname]);
 
   return (
-    <ErrorBoundary>
+    <ErrorBoundary resetKey={pathname}>
       <Suspense
         fallback={<LoadingState className="py-24" label={t("頁面", "page")} />}
       >
