@@ -27,7 +27,11 @@ import {
 } from "@/interfaces/globals";
 import { siteConfig } from "@/config/site.ts";
 import { useIsMobileViewport } from "@/hooks/useIsMobileViewport.ts";
-import { downloadICSFile, resolveTermRange } from "@/utils/ics-generator";
+import {
+  campusMappingOf,
+  downloadICSFile,
+  resolveTermRange,
+} from "@/utils/ics-generator";
 import { generateScheduleImageBlob } from "@/utils/image-generator";
 import { Notice } from "@/components/states.tsx";
 import ImagePreviewModal from "@/components/image-preview-modal";
@@ -352,9 +356,19 @@ export const WeeklySchedule: FC<WeeklyScheduleProps> = ({
     () => new Set(conflictCourseCodes),
     [conflictCourseCodes],
   );
-  const [currentCampus, setCurrentCampus] = useState<"main" | "secondary">(
-    selectedCampus,
+  const [pickedCampus, setPickedCampus] = useState<"main" | "secondary" | null>(
+    null,
   );
+  // 使用者沒動過開關時，課都在同一個校區就直接用那個校區的節次表。
+  const courseCampuses = new Set(
+    courses.flatMap(
+      (course) =>
+        campusMappingOf(course, campusTimeMappings, null)?.campus ?? [],
+    ),
+  );
+  const currentCampus =
+    pickedCampus ??
+    (courseCampuses.size === 1 ? [...courseCampuses][0] : selectedCampus);
   const [hoveredCourseCode, setHoveredCourseCode] = useState<string | null>(
     null,
   );
@@ -396,6 +410,10 @@ export const WeeklySchedule: FC<WeeklyScheduleProps> = ({
     );
   }, [campusTimeMappings, currentCampus]);
 
+  // 每門課照自己的校區看節次表，開關只決定左側時間欄與看不出校區的課。
+  const mappingOf = (course: WeeklyScheduleCourse) =>
+    campusMappingOf(course, campusTimeMappings, currentMapping);
+
   // Handle ICS file download
   const handleICSDownload = async () => {
     // 學期起訖來自行事曆。抓不到（舊學年期沒有結構化行事曆、離線、尚未公布）
@@ -418,7 +436,7 @@ export const WeeklySchedule: FC<WeeklyScheduleProps> = ({
       }
     }
 
-    downloadICSFile(courses, currentMapping, scheduleTitle, term);
+    downloadICSFile(courses, mappingOf, scheduleTitle, term, yms);
   };
 
   // 匯出圖片要畫的就是這個節點。用 ref 而不是全域 id：一頁出現兩張課表時
@@ -460,7 +478,7 @@ export const WeeklySchedule: FC<WeeklyScheduleProps> = ({
   const handleCampusChange = (isSelected: boolean) => {
     const newCampus = isSelected ? "secondary" : "main";
 
-    setCurrentCampus(newCampus);
+    setPickedCampus(newCampus);
     onCampusChange?.(newCampus);
   };
 
@@ -561,6 +579,18 @@ export const WeeklySchedule: FC<WeeklyScheduleProps> = ({
     return currentMapping.periods;
   };
 
+  /** 「18:30–21:05」；節次表裡查不到就是空字串。 */
+  const clockTime = (
+    course: WeeklyScheduleCourse,
+    { periods }: CampusTimeMapping,
+  ): string => {
+    const endPeriod = course.period + (course.duration || 1) - 1;
+    const start = periods.find((p) => p.period === course.period);
+    const end = periods.find((p) => p.period === endPeriod);
+
+    return start && end ? `${start.startTime}–${end.endTime}` : "";
+  };
+
   const renderTimeSlot = (day: number, period: number) => {
     const coursesInSlot = getCoursesForSlot(day, period);
     const isEmpty = coursesInSlot.length === 0;
@@ -605,6 +635,7 @@ export const WeeklySchedule: FC<WeeklyScheduleProps> = ({
               const isDimmed =
                 hoveredCourseCode && hoveredCourseCode !== course.code;
               const isConflicting = conflictCourseCodeSet.has(course.code);
+              const ownTime = clockTime(course, mappingOf(course));
 
               return (
                 <button
@@ -647,6 +678,11 @@ export const WeeklySchedule: FC<WeeklyScheduleProps> = ({
                   <div className="text-xs opacity-70">
                     {course.classroom ?? course.class}
                   </div>
+                  {/* 左側時間欄只能是一個校區的；這門課對不上時在格子裡寫明。 */}
+                  {!settings.hideTimeLabel &&
+                    ownTime !== clockTime(course, currentMapping) && (
+                      <div className="text-xs font-medium">{ownTime}</div>
+                    )}
                 </button>
               );
             })}
@@ -751,10 +787,10 @@ export const WeeklySchedule: FC<WeeklyScheduleProps> = ({
   const getCourseTimeLabel = (course: WeeklyScheduleCourse): string => {
     const duration = course.duration || 1;
     const endPeriod = course.period + duration - 1;
-    const startInfo = currentMapping.periods.find(
-      (p) => p.period === course.period,
-    );
-    const endInfo = currentMapping.periods.find((p) => p.period === endPeriod);
+    const mapping = mappingOf(course);
+    const startInfo = mapping.periods.find((p) => p.period === course.period);
+    const endInfo = mapping.periods.find((p) => p.period === endPeriod);
+    const time = clockTime(course, mapping);
 
     const startLabel = periodLabel(
       startInfo?.label ?? `第 ${course.period} 節`,
@@ -764,11 +800,9 @@ export const WeeklySchedule: FC<WeeklyScheduleProps> = ({
     const periodText =
       duration > 1 ? `${startLabel} ${t("～", "–")} ${endLabel}` : startLabel;
 
-    if (settings.hideTimeLabel || !startInfo || !endInfo) {
-      return periodText;
-    }
-
-    return `${periodText} · ${startInfo.startTime}–${endInfo.endTime}`;
+    return settings.hideTimeLabel || !time
+      ? periodText
+      : `${periodText} · ${time}`;
   };
 
   const renderMobileSchedule = () => {
