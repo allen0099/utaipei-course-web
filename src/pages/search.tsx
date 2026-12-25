@@ -275,14 +275,10 @@ export const SearchPage = () => {
     refetch: refetchCourses,
   } = useCourseCatalog(yms);
 
-  const { data: teacherIndex } = useCourseIndex<TeacherUnit>(
-    yms,
-    "teachers.json",
-  );
-  const { data: locationIndex } = useCourseIndex<LocationEntry>(
-    yms,
-    "locations.json",
-  );
+  const { data: teacherIndex, loading: teachersLoading } =
+    useCourseIndex<TeacherUnit>(yms, "teachers.json");
+  const { data: locationIndex, loading: locationsLoading } =
+    useCourseIndex<LocationEntry>(yms, "locations.json");
 
   const units = teacherIndex?.entries ?? [];
 
@@ -301,7 +297,11 @@ export const SearchPage = () => {
     [allColleges],
   );
 
-  const loading = coursesLoading;
+  // 新學期剛開始時 courses.json 會是空的，但教師索引已經有課名、教師與時間。這時
+  // 要等索引檔到齊，才知道到底有沒有東西可以查。
+  const isPartialData = courses?.length === 0;
+  const loading =
+    coursesLoading || (isPartialData && (teachersLoading || locationsLoading));
   const error = coursesError;
   const refetch = refetchCourses;
 
@@ -645,7 +645,15 @@ export const SearchPage = () => {
     if (error) {
       return (
         <FetchError
-          message={t("課程資料載入失敗。", "Failed to load course data.")}
+          error={error}
+          message={t(
+            "課程資料載入失敗，請檢查網路連線後重試。",
+            "Failed to load course data. Check your connection and try again.",
+          )}
+          missingMessage={t(
+            "這個學年期沒有收錄課程資料，請改選其他學年期。",
+            "There is no course data for this semester. Try another one.",
+          )}
           onRetry={refetch}
         />
       );
@@ -654,6 +662,17 @@ export const SearchPage = () => {
     if (loading) {
       return (
         <ListSkeleton className="mt-4" label={t("課程資料", "course data")} />
+      );
+    }
+
+    if (allCourses.length === 0) {
+      return (
+        <EmptyState
+          title={t(
+            "這個學年期還沒有課程資料，請改選其他學年期。",
+            "There is no course data for this semester yet. Try another one.",
+          )}
+        />
       );
     }
 
@@ -964,7 +983,7 @@ export const SearchPage = () => {
                 <div className="px-4 pb-4">{schedulePreview}</div>
               </details>
             )}
-            {filteredCourses.length > 0 && (
+            {(filteredCourses.length > 0 || isPartialData) && (
               <div className="flex w-full flex-wrap items-baseline justify-between gap-x-4 text-sm">
                 <DataFreshness className="text-xs text-muted" yms={yms} />
                 <span aria-live="polite" className="ml-auto">
@@ -974,6 +993,17 @@ export const SearchPage = () => {
                   )}
                 </span>
               </div>
+            )}
+            {isPartialData && !loading && allCourses.length > 0 && (
+              <Notice
+                className="my-2"
+                icon={<InformationCircleIcon width={18} />}
+              >
+                {t(
+                  "這個學年期還沒有完整的課程資料，目前只查得到部分課程的課名、教師、班級與時間；系所、必選修與校區條件查不到東西。",
+                  "This semester doesn't have full course data yet. Only the name, instructor, class and time of some courses are available, and the department, type and campus filters won't match anything.",
+                )}
+              </Notice>
             )}
             {renderResults()}
           </div>

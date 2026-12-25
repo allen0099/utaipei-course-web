@@ -8,10 +8,20 @@ const jsonCache = new Map<string, Promise<unknown>>();
 // 錯誤狀態（yms.json 重試成功、選單都回來了，卻仍然說無法確認目前學期）。
 const reloadListeners = new Set<(url: string) => void>();
 
+/**
+ * 伺服器上沒有這份資料（404）。資料是逐學年期發佈的，所以這代表「尚未收錄」，
+ * 重試不會有結果；斷線或伺服器錯誤才值得重試。
+ */
+export class NotFoundError extends Error {}
+
 const fetchJson = <T>(url: string, signal?: AbortSignal): Promise<T> => {
   return fetch(url, { signal }).then((res) => {
     if (!res.ok) {
-      throw new Error(`請求失敗（HTTP ${res.status}）：${url}`);
+      const message = `請求失敗（HTTP ${res.status}）：${url}`;
+
+      throw res.status === 404
+        ? new NotFoundError(message)
+        : new Error(message);
     }
 
     return res.json() as Promise<T>;

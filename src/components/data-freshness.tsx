@@ -6,6 +6,7 @@ import { useT } from "@/i18n/language.tsx";
 
 interface CoursesMeta {
   coursesUpdatedAt?: string;
+  courseCount?: number;
 }
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -50,7 +51,9 @@ export const DataFreshness = ({
 
   return (
     <p className={className}>
-      {t("課程資料更新於", "Course data updated")}{" "}
+      {data?.courseCount === 0
+        ? t("尚無完整課程資料，最近檢查於", "No full course data yet; checked")
+        : t("課程資料更新於", "Course data updated")}{" "}
       <time dateTime={updatedAt.toISOString()}>
         {updatedAt.getMonth() + 1}/{updatedAt.getDate()}
       </time>

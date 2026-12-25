@@ -152,7 +152,8 @@ export const TeacherSchedulePage = () => {
           )}
           {(indexError || (!!teacherCode && coursesError)) && (
             <FetchError
-              message={t(
+              error={indexError || coursesError}
+              missingMessage={t(
                 "這個學年期尚未收錄教師課表，請改選其他學年期。",
                 "Teacher schedules are not available for this semester yet. Try another one.",
               )}
@@ -213,7 +214,7 @@ export const TeacherSchedulePage = () => {
                 />
               </>
             )
-          ) : (
+          ) : indexError ? null : (
             <EmptyState
               description={t(
                 "依序選擇學年期、系級與教師，就會顯示該教師整學期的課表。",

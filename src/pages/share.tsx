@@ -225,9 +225,14 @@ export const SharedSchedulePage = () => {
     if (needsCatalog && catalogError && courses.length === 0) {
       return (
         <FetchError
+          error={catalogError}
           message={t(
             "無法載入這份課表的課程資料，請稍後再試。",
             "Couldn't load the course data for this schedule. Please try again later.",
+          )}
+          missingMessage={t(
+            "這份課表所屬的學年期沒有收錄課程資料。",
+            "There is no course data for this schedule's semester.",
           )}
           onRetry={refetchCatalog}
         />

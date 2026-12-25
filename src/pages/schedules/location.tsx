@@ -127,7 +127,8 @@ export const LocationSearchPage = () => {
         {(indexError || (!!location && coursesError)) && (
           <FetchError
             className="mt-4"
-            message={t(
+            error={indexError || coursesError}
+            missingMessage={t(
               "這個學年期尚未收錄地點課表，請改選其他學年期。",
               "Room schedules are not available for this semester yet. Try another one.",
             )}
@@ -187,6 +188,13 @@ export const LocationSearchPage = () => {
                 />
               </>
             )
+          ) : indexError ? null : index?.entries.length === 0 ? (
+            <EmptyState
+              title={t(
+                "這個學年期還沒有教室排課資料，請改選其他學年期。",
+                "There is no room data for this semester yet. Try another one.",
+              )}
+            />
           ) : (
             <EmptyState
               description={t(

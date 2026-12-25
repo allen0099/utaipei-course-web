@@ -8,7 +8,11 @@ import {
   TeacherUnit,
 } from "@/interfaces/globals.ts";
 import { siteConfig } from "@/config/site.ts";
-import { useFetchJson, UseFetchJsonResult } from "@/hooks/useFetchJson.ts";
+import {
+  NotFoundError,
+  useFetchJson,
+  UseFetchJsonResult,
+} from "@/hooks/useFetchJson.ts";
 
 const dataUrl = (yms: string, file: string): string | null => {
   if (!yms) return null;
@@ -54,7 +58,7 @@ export const useCourseIndex = <T>(
     ...result,
     data: isLegacy ? undefined : result.data,
     error: isLegacy
-      ? new Error(`${file} is in the pre-unification format`)
+      ? new NotFoundError(`${file} is in the pre-unification format`)
       : result.error,
   };
 };

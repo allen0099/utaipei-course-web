@@ -180,6 +180,11 @@ export const FreeRoomsPage = () => {
     setSlots(key ? new Set([key]) : new Set());
   };
 
+  // 沒有任何地點、或地點對不到任何課程時，「幾間空教室」算出來都是錯的。
+  const hasRoomData =
+    !!index?.entries.length &&
+    !!(courses?.length || index.extraCourses?.length);
+
   const loading = indexLoading || coursesLoading;
   const error = indexError || coursesError;
 
@@ -241,7 +246,8 @@ export const FreeRoomsPage = () => {
           <div className="min-w-0">
             {error ? (
               <FetchError
-                message={t(
+                error={error}
+                missingMessage={t(
                   "這個學年期尚未收錄地點課表，請改選其他學年期。",
                   "Room schedules are not available for this semester yet. Try another one.",
                 )}
@@ -252,6 +258,17 @@ export const FreeRoomsPage = () => {
               />
             ) : loading ? (
               <LoadingState label={t("教室資料", "room data")} />
+            ) : yms && !hasRoomData ? (
+              <EmptyState
+                description={t(
+                  "無法判斷哪些教室有空，請改選其他學年期。",
+                  "Free rooms can't be worked out. Try another semester.",
+                )}
+                title={t(
+                  "這個學年期還沒有教室排課資料",
+                  "There is no room data for this semester yet",
+                )}
+              />
             ) : slots.size === 0 ? (
               <EmptyState
                 description={t(
