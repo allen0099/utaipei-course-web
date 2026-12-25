@@ -367,6 +367,8 @@ export const buildCourseColumns = <T extends PartialCourse>(
       key: "conflict",
       label: t("衝堂提示", "Time conflicts"),
       width: "w-[16%]",
+      // 資料裡沒有 conflict 這個欄位，不講的話 DataTable 會把整欄當成空的拿掉。
+      isEmpty: (course) => !conflictNamesByCourseCode?.get(course.code)?.size,
       render: (course) => {
         const names = conflictNamesByCourseCode?.get(course.code);
 
