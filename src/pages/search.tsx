@@ -663,10 +663,17 @@ export const SearchPage = () => {
     //
     // 停手 0.3 秒才寫：Safari 每 10 秒只准改寫網址 100 次，超過就丟例外、整頁
     // 變成錯誤畫面，逐字寫的話長按退格就會碰到。
-    const timer = setTimeout(
-      () => setSearchParams(params, { replace: true, state: { visibleCount } }),
-      300,
-    );
+    // 等待期間網址若已被換掉，代表正在前往別頁（那頁還在下載時本頁仍掛著），
+    // 這時再寫會把換頁取消掉。
+    const { pathname, search } = window.location;
+    const timer = setTimeout(() => {
+      if (
+        window.location.pathname !== pathname ||
+        window.location.search !== search
+      )
+        return;
+      setSearchParams(params, { replace: true, state: { visibleCount } });
+    }, 300);
 
     return () => clearTimeout(timer);
     // setSearchParams is stable across renders (identity may change but
