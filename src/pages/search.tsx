@@ -660,7 +660,22 @@ export const SearchPage = () => {
 
     // 展開到第幾筆不屬於連結的一部分，放在 history state：從教室地圖按上一頁
     // 回來時還在，貼給別人的網址則不會帶著它。
-    setSearchParams(params, { replace: true, state: { visibleCount } });
+    //
+    // 停手 0.3 秒才寫：Safari 每 10 秒只准改寫網址 100 次，超過就丟例外、整頁
+    // 變成錯誤畫面，逐字寫的話長按退格就會碰到。
+    // 等待期間網址若已被換掉，代表正在前往別頁（那頁還在下載時本頁仍掛著），
+    // 這時再寫會把換頁取消掉。
+    const { pathname, search } = window.location;
+    const timer = setTimeout(() => {
+      if (
+        window.location.pathname !== pathname ||
+        window.location.search !== search
+      )
+        return;
+      setSearchParams(params, { replace: true, state: { visibleCount } });
+    }, 300);
+
+    return () => clearTimeout(timer);
     // setSearchParams is stable across renders (identity may change but
     // behavior doesn't); omitting it avoids re-running this effect from its
     // own updates while still reacting to filter changes.
