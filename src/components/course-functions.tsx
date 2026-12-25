@@ -2,8 +2,8 @@ import { Card, Link } from "@heroui/react";
 import { ReactNode } from "react";
 
 import {
+  BlackboardIcon,
   CalendarIcon,
-  ClassroomIcon,
   CourseIcon,
   GraduationIcon,
   MapIcon,
@@ -70,7 +70,7 @@ const functions: Array<Functions> = [
     title: "地點課表",
     titleEn: "Room Schedules",
     href: "/schedules/location",
-    icon: <ClassroomIcon className="text-4xl" size={48} />,
+    icon: <BlackboardIcon className="text-4xl" size={48} />,
     description: "查詢指定教室或場地的使用情況",
     descriptionEn: "See how a room or venue is used",
   },
