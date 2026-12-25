@@ -7,6 +7,7 @@ import { Notice } from "@/components/states.tsx";
 import { useSelectedCourses } from "@/contexts/selected-courses-context.tsx";
 import { PartialCourse } from "@/interfaces/globals.ts";
 import { useT } from "@/i18n/language.tsx";
+import { isCancelledCourse } from "@/utils/course-class.ts";
 
 export interface BulkAddCoursesProps {
   /** 表格裡全部的課程；「移除本頁課程」與已加入計數看這一份。 */
@@ -41,13 +42,23 @@ export const BulkAddCourses = ({
   blockedReason,
   className,
 }: BulkAddCoursesProps) => {
-  const { selectedCourses, isSelected, importCourses, removeCourse } =
-    useSelectedCourses();
+  const {
+    selectedCourses,
+    scheduleYms,
+    isSelected,
+    importCourses,
+    removeCourse,
+  } = useSelectedCourses();
   const t = useT();
-
-  const addable = bulkCourses ?? courses;
-  const pending = addable.filter((course) => !isSelected(course));
-  const addedHere = courses.filter((course) => isSelected(course));
+  const candidates = bulkCourses ?? courses;
+  const addable = candidates.filter((course) => !isCancelledCourse(course));
+  const cancelledCount = candidates.length - addable.length;
+  // 選課代碼每學期重編：課表是別的學期時，代碼相同也不是同一門課。null 是空課表，
+  // 或還沒有記錄學年期的舊資料。
+  const isAdded = (course: PartialCourse) =>
+    (scheduleYms === null || scheduleYms === yms) && isSelected(course);
+  const pending = addable.filter((course) => !isAdded(course));
+  const addedHere = courses.filter(isAdded);
 
   return (
     <div className={className}>
@@ -98,6 +109,14 @@ export const BulkAddCourses = ({
       </div>
       {excludedNote && (
         <p className="mt-2 text-sm text-muted">{excludedNote}</p>
+      )}
+      {cancelledCount > 0 && (
+        <p className="mt-2 text-sm text-muted">
+          {t(
+            `已排除 ${cancelledCount} 門停開的課程。`,
+            `${cancelledCount} cancelled course(s) were left out.`,
+          )}
+        </p>
       )}
     </div>
   );

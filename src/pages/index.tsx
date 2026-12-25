@@ -219,7 +219,7 @@ export default function IndexPage() {
           data-nosnippet
           className="w-full max-w-4xl rounded-xl border border-border bg-surface p-5"
         >
-          <div className="mb-3 flex items-baseline justify-between gap-3">
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3">
             <h2 className={sectionTitle({ size: "md" })}>
               {t("校園公告", "Announcements")}
             </h2>
@@ -241,7 +241,9 @@ export default function IndexPage() {
           )}
           {loading ? (
             <LoadingState
-              className="py-6"
+              // 跟收合後的公告（max-h-56 加一顆按鈕）一樣高，載入後才不會把下面
+              // 的功能入口推走。
+              className="min-h-68 md:min-h-67"
               label={t("校園公告", "announcements")}
             />
           ) : error ? (

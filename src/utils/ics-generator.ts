@@ -10,7 +10,7 @@ export const formatICSDateTime = (date: Date): string => {
   return date.toLocaleString("sv").replace(/[-:]/g, "").replace(/\W/g, "T");
 };
 
-// RRULE 的 UNTIL 在 DTSTART 帶 TZID 時必須是 UTC (RFC 5545 §3.3.10)。
+// DTSTAMP、CREATED 與 LAST-MODIFIED 都必須是 UTC (RFC 5545 §3.8.7)。
 const formatICSUtc = (date: Date): string =>
   date
     .toISOString()
@@ -136,12 +136,27 @@ const escapeICSText = (value: string): string =>
     .replace(/,/g, "\\,")
     .replace(/\r?\n/g, "\\n");
 
+/**
+ * 這門課該用哪一張節次表。兩校區第 11 節以後的時間不同，一份課表又可能兩邊都
+ * 有課，所以要逐門判斷；資料看不出校區時才用 fallback（畫面上的開關）。
+ */
+export const campusMappingOf = <F extends CampusTimeMapping | null>(
+  course: WeeklyScheduleCourse,
+  mappings: CampusTimeMapping[],
+  fallback: F,
+): CampusTimeMapping | F =>
+  mappings.find(
+    ({ name }) => !!course.campus && name.startsWith(course.campus),
+  ) ?? fallback;
+
 // Generate ICS content for the course schedule
 export const generateICSContent = (
   courses: WeeklyScheduleCourse[],
-  campusTimeMapping: CampusTimeMapping,
+  mappingOf: (course: WeeklyScheduleCourse) => CampusTimeMapping,
   scheduleTitle: string = "課程表",
   term: TermRange | null = null,
+  /** 學年期，如 "115#1"；會寫進 UID。 */
+  yms?: string,
 ): string => {
   const lines: string[] = [];
 
@@ -185,9 +200,8 @@ export const generateICSContent = (
 
   // Generate events for each course
   courses.forEach((course) => {
-    const period = campusTimeMapping.periods.find(
-      (p) => p.period === course.period,
-    );
+    const { periods } = mappingOf(course);
+    const period = periods.find((p) => p.period === course.period);
 
     if (!period) return;
 
@@ -201,9 +215,7 @@ export const generateICSContent = (
     // Calculate end time based on duration
     const duration = course.duration || 1;
     const endPeriod = course.period + duration - 1;
-    const endPeriodInfo = campusTimeMapping.periods.find(
-      (p) => p.period === endPeriod,
-    );
+    const endPeriodInfo = periods.find((p) => p.period === endPeriod);
 
     const eventEndDate = new Date(eventDate);
 
@@ -217,8 +229,9 @@ export const generateICSContent = (
     }
 
     // UID 必須是決定性的：隨機 UID 讓每次重新匯入都多出一整份重複的課，而同一個
-    // UID 再匯入一次只會更新原本那一筆。
-    const uid = `course-${course.code}-${course.day}-${course.period}@utaipei-course-helper`;
+    // UID 再匯入一次只會更新原本那一筆。要帶學年期：選課代碼每學期重編，少了它
+    // 下學期的課會蓋掉這學期同代碼、同時段的另一門課。
+    const uid = `course-${yms ? `${yms.replace("#", "-")}-` : ""}${course.code}-${course.day}-${course.period}@utaipei-course-helper`;
 
     // Create event
     lines.push("BEGIN:VEVENT");
@@ -250,7 +263,11 @@ export const generateICSContent = (
       const until = new Date(term.end);
 
       until.setHours(23, 59, 59, 0);
-      lines.push(`RRULE:FREQ=WEEKLY;UNTIL=${formatICSUtc(until)}`);
+      // DTSTART 帶 TZID 時 UNTIL 必須是 UTC (RFC 5545 §3.3.10)。15:59:59Z 就是
+      // 台北的 23:59:59；拿 until 去換算會受瀏覽器所在時區影響。
+      lines.push(
+        `RRULE:FREQ=WEEKLY;UNTIL=${toDateKey(until).replace(/-/g, "")}T155959Z`,
+      );
 
       // 放假日不上課。EXDATE 的時間必須跟 DTSTART 一模一樣才會被認得。
       const exDates: string[] = [];
@@ -272,7 +289,7 @@ export const generateICSContent = (
     }
 
     // Add creation and modification timestamps
-    const timestamp = formatICSDateTime(new Date());
+    const timestamp = formatICSUtc(new Date());
 
     lines.push(`CREATED:${timestamp}`);
     lines.push(`LAST-MODIFIED:${timestamp}`);
@@ -290,12 +307,13 @@ export const generateICSContent = (
 // Download ICS file
 export const downloadICSFile = (
   courses: WeeklyScheduleCourse[],
-  campusTimeMapping: CampusTimeMapping,
+  mappingOf: (course: WeeklyScheduleCourse) => CampusTimeMapping,
   scheduleTitle: string = "課程表",
   term: TermRange | null = null,
+  yms?: string,
 ): void => {
   downloadICS(
-    generateICSContent(courses, campusTimeMapping, scheduleTitle, term),
+    generateICSContent(courses, mappingOf, scheduleTitle, term, yms),
     `${scheduleTitle}.ics`,
   );
 };

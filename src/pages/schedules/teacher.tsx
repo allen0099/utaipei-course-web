@@ -152,7 +152,8 @@ export const TeacherSchedulePage = () => {
           )}
           {(indexError || (!!teacherCode && coursesError)) && (
             <FetchError
-              message={t(
+              error={indexError || coursesError}
+              missingMessage={t(
                 "這個學年期尚未收錄教師課表，請改選其他學年期。",
                 "Teacher schedules are not available for this semester yet. Try another one.",
               )}
@@ -164,7 +165,7 @@ export const TeacherSchedulePage = () => {
           )}
         </div>
         <Separator className="my-6 max-w-5xl w-full" />
-        <div className="w-full max-w-5xl">
+        <div className="flex w-full max-w-5xl flex-col">
           {teacher ? (
             teacherCourses.length === 0 ? (
               <EmptyState
@@ -199,9 +200,10 @@ export const TeacherSchedulePage = () => {
                   courses={teacherCourses}
                   yms={yms}
                 />
+                {/* 手機上排在週課表後面：先看得到整週的課，再往下捲課程卡片。 */}
                 <SelectableCourseTable
                   canAdd={canAdd}
-                  className="mt-4"
+                  className="mt-4 max-md:order-1"
                   columns={columns}
                   courses={teacherCourses}
                   yms={yms}
@@ -213,7 +215,7 @@ export const TeacherSchedulePage = () => {
                 />
               </>
             )
-          ) : (
+          ) : indexError ? null : (
             <EmptyState
               description={t(
                 "依序選擇學年期、系級與教師，就會顯示該教師整學期的課表。",

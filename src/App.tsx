@@ -1,5 +1,11 @@
-import { Route, Routes, useLocation, useNavigate } from "react-router";
-import { lazy, Suspense, useEffect } from "react";
+import {
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  useNavigationType,
+} from "react-router";
+import { lazy, Suspense, useEffect, useState } from "react";
 
 import IndexPage from "@/pages/index";
 import SearchPage from "@/pages/search.tsx";
@@ -40,20 +46,35 @@ function App() {
     }
   }, [navigate]);
 
-  // 換頁回到頂端。只看 pathname：/search 等頁面每改一個篩選條件就會改寫 query
-  // string，那不是換頁，不該把人捲回去。
-  const { pathname } = useLocation();
+  // 各頁只在掛載時讀一次網址，所以已經在 /search 上再從 Ctrl+K、導覽列或上一頁
+  // 換到另一組參數時，要讓頁面重新掛載。頁面自己改寫網址一律用 replace，那不算
+  // 換頁；只換 hash 也不算（跳到主要內容的連結靠它，重新掛載會弄丟焦點）。
+  const location = useLocation();
+  const { pathname } = location;
+  const navigationType = useNavigationType();
+  const [visit, setVisit] = useState({ location, count: 0 });
 
+  if (visit.location !== location) {
+    const isNewVisit =
+      navigationType !== "REPLACE" &&
+      (visit.location.pathname !== pathname ||
+        visit.location.search !== location.search);
+
+    setVisit({ location, count: visit.count + (isNewVisit ? 1 : 0) });
+  }
+
+  // 換頁回到頂端。/search 等頁面每改一個篩選條件就會改寫 query string，那不是
+  // 換頁，不該把人捲回去。
   useEffect(() => {
     window.scrollTo(0, 0);
-  }, [pathname]);
+  }, [pathname, visit.count]);
 
   return (
-    <ErrorBoundary>
+    <ErrorBoundary resetKey={`${pathname} ${visit.count}`}>
       <Suspense
         fallback={<LoadingState className="py-24" label={t("頁面", "page")} />}
       >
-        <Routes>
+        <Routes key={visit.count}>
           <Route element={<IndexPage />} path="/" />
           <Route element={<CalendarPage />} path="/calendar" />
           <Route element={<MapPage />} path="/map" />

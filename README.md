@@ -74,6 +74,7 @@ pnpm dev        # http://localhost:5173
 | `pnpm build` | 型別檢查、建置，並產生各路由的靜態 HTML 與 sitemap |
 | `pnpm preview` | 在 <http://localhost:4173> 預覽建置結果 |
 | `pnpm lint` | ESLint 檢查並自動修正 |
+| `pnpm test` | 單元測試（`.ics`、課程異動比對、衝堂） |
 | `pnpm generate-static` | 只重新產生靜態 HTML（需先建置過） |
 | `pnpm generate-brand` | 重新產生圖示與社群分享圖 |
 
@@ -103,7 +104,7 @@ React 19、TypeScript、Vite、React Router、HeroUI v3、Tailwind CSS v4、Moti
 
 ## 部署
 
-推送到 `master` 且變更到網站內容時，[`vite-build.yml`](.github/workflows/vite-build.yml) 會建置並部署到 GitHub Pages。PR 由 [`pr-check.yml`](.github/workflows/pr-check.yml) 確認能否建置。
+推送到 `master` 且變更到網站內容時，[`vite-build.yml`](.github/workflows/vite-build.yml) 會建置並部署到 GitHub Pages。PR 由 [`pr-check.yml`](.github/workflows/pr-check.yml) 檢查 ESLint、測試與建置。
 
 ## 授權
 

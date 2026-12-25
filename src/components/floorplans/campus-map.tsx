@@ -356,7 +356,9 @@ export const CampusMap = ({
             )}
             className={clsx(
               "cursor-pointer outline-none transition-opacity",
-              isActive ? "text-white" : "text-slate-800 dark:text-slate-100",
+              isActive
+                ? "text-accent-foreground"
+                : "text-slate-800 dark:text-slate-100",
               isDimmed && "opacity-45",
             )}
             // group 而不是 button：聚焦／滑過就是全部的互動，沒有「按下去」會

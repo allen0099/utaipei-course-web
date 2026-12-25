@@ -122,7 +122,7 @@ export const Notice = ({
     )}
   >
     {icon && <span className="mt-0.5 shrink-0">{icon}</span>}
-    <span>{children}</span>
+    <div className="min-w-0">{children}</div>
   </div>
 );
 

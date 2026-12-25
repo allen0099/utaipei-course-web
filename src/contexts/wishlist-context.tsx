@@ -5,6 +5,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
@@ -47,6 +48,8 @@ interface WishlistContextValue {
   /** 學年期對不上時回傳 false，什麼都不做。 */
   toggleWish: (course: PartialCourse, yms: string) => boolean;
   removeWish: (course: { code: string }) => void;
+  /** 用最新的課程資料覆蓋已收藏的那幾門；清單裡沒有的不會加進來。 */
+  updateWishes: (courses: PartialCourse[]) => void;
   clearWishlist: () => void;
 }
 
@@ -70,7 +73,28 @@ export const WishlistProvider = ({ children }: { children: ReactNode }) => {
 
   const wishlistYms = Object.keys(map).length === 0 ? null : storedYms;
 
+  // 跨分頁同步，與 selected-courses-context 同一套做法，理由見那邊的註解。
+  const syncedMap = useRef(map);
+
   useEffect(() => {
+    const onStorage = ({ key }: StorageEvent) => {
+      if (key !== null && key !== STORAGE_KEY && key !== YMS_STORAGE_KEY) {
+        return;
+      }
+
+      syncedMap.current = loadMap();
+      setMap(syncedMap.current);
+      setStoredYms(loadYms());
+    };
+
+    window.addEventListener("storage", onStorage);
+
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
+  useEffect(() => {
+    if (map === syncedMap.current) return;
+
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(map));
     } catch {
@@ -128,6 +152,17 @@ export const WishlistProvider = ({ children }: { children: ReactNode }) => {
     [isWished, removeWish, wishlistYms],
   );
 
+  const updateWishes = useCallback((courses: PartialCourse[]) => {
+    setMap((prev) => ({
+      ...prev,
+      ...Object.fromEntries(
+        courses
+          .map((course) => [getCourseKey(course), course] as const)
+          .filter(([key]) => key in prev),
+      ),
+    }));
+  }, []);
+
   const clearWishlist = useCallback(() => {
     setMap({});
     setStoredYms(null);
@@ -142,9 +177,18 @@ export const WishlistProvider = ({ children }: { children: ReactNode }) => {
       isWished,
       toggleWish,
       removeWish,
+      updateWishes,
       clearWishlist,
     }),
-    [wishlist, wishlistYms, isWished, toggleWish, removeWish, clearWishlist],
+    [
+      wishlist,
+      wishlistYms,
+      isWished,
+      toggleWish,
+      removeWish,
+      updateWishes,
+      clearWishlist,
+    ],
   );
 
   return (

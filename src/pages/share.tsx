@@ -13,18 +13,19 @@ import WeeklySchedule from "@/components/weekly-schedule.tsx";
 import { DataTable } from "@/components/data-table.tsx";
 import { buildCourseColumns } from "@/components/course-columns.tsx";
 import {
-  buildCatalog,
+  ResolvedCourses,
   resolveCourses,
-  useCourseCatalog,
+  useCatalogForCodes,
 } from "@/hooks/useCourseCatalog.ts";
 import { EmptyState, LoadingState, Notice } from "@/components/states.tsx";
 import { cardTitle } from "@/components/primitives.ts";
-import { CourseItem, PartialCourse } from "@/interfaces/globals.ts";
+import { PartialCourse } from "@/interfaces/globals.ts";
 import { FetchError } from "@/components/fetch-error.tsx";
 import { useSelectedCourses } from "@/contexts/selected-courses-context.tsx";
 import { useScheduleSlots } from "@/hooks/useScheduleSlots.ts";
 import { ScheduleCompare } from "@/components/schedule-compare.tsx";
 import { convertCourses } from "@/utils/convert-course.ts";
+import { isCancelledCourse } from "@/utils/course-class.ts";
 import { useYms } from "@/hooks/useYms.ts";
 import {
   decodeSchedule,
@@ -39,7 +40,8 @@ type DecodeState =
   | { status: "ok"; payload: SharedSchedulePayload }
   | { status: "invalid" };
 
-const EMPTY_COURSES: CourseItem[] = [];
+const EMPTY_COURSES: PartialCourse[] = [];
+const NO_CODES: string[] = [];
 
 export const SharedSchedulePage = () => {
   const t = useT();
@@ -81,15 +83,16 @@ export const SharedSchedulePage = () => {
   // at all — that zero-fetch property is why old links still work offline.
   const needsCatalog = payload?.v === 2;
   const {
-    data: catalogCourses,
+    catalog,
     loading: catalogLoading,
     error: catalogError,
     refetch: refetchCatalog,
-  } = useCourseCatalog(needsCatalog ? payload.y : "");
+  } = useCatalogForCodes(
+    needsCatalog ? payload.y : "",
+    needsCatalog ? payload.c : NO_CODES,
+  );
 
-  const catalog = useMemo(() => buildCatalog(catalogCourses), [catalogCourses]);
-
-  const { courses, missing } = useMemo(() => {
+  const { courses, missing } = useMemo<ResolvedCourses>(() => {
     if (!payload) return { courses: EMPTY_COURSES, missing: 0 };
 
     if (payload.v === 1) {
@@ -173,8 +176,12 @@ export const SharedSchedulePage = () => {
     return null;
   })();
 
+  const importable = courses.filter((course) => !isCancelledCourse(course));
+  const cancelledCount = courses.length - importable.length;
+
   const canImport =
     !!payload &&
+    importable.length > 0 &&
     !ymsLoading &&
     importBlockedReason === null &&
     importedCount === null;
@@ -182,7 +189,7 @@ export const SharedSchedulePage = () => {
   const handleImport = () => {
     if (!payload) return;
 
-    setImportedCount(importCourses(courses, payload.y));
+    setImportedCount(importCourses(importable, payload.y));
   };
 
   const renderContent = () => {
@@ -215,12 +222,18 @@ export const SharedSchedulePage = () => {
       return <LoadingState label={t("課程資料", "course data")} />;
     }
 
-    if (needsCatalog && catalogError) {
+    // 只有索引檔失敗時，查得到的課照常顯示，少掉的由下方的 missing 說明。
+    if (needsCatalog && catalogError && courses.length === 0) {
       return (
         <FetchError
+          error={catalogError}
           message={t(
             "無法載入這份課表的課程資料，請稍後再試。",
             "Couldn't load the course data for this schedule. Please try again later.",
+          )}
+          missingMessage={t(
+            "這份課表所屬的學年期沒有收錄課程資料。",
+            "There is no course data for this schedule's semester.",
           )}
           onRetry={refetchCatalog}
         />
@@ -270,8 +283,13 @@ export const SharedSchedulePage = () => {
         )}
 
         <Card className="w-full">
-          <Card.Header className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className={cardTitle()}>課程列表（{courses.length}）</h3>
+          <Card.Header className="flex-row flex-wrap items-center justify-between gap-2">
+            <h3 className={cardTitle()}>
+              {t(
+                `課程列表（${courses.length}）`,
+                `Courses (${courses.length})`,
+              )}
+            </h3>
             {semesterName && (
               <span className="text-sm text-muted">{semesterName}</span>
             )}
@@ -279,7 +297,9 @@ export const SharedSchedulePage = () => {
           <Card.Content>
             <DataTable
               cardSubtitle={(course) => course.code}
-              cardTitle={(course) => course.name}
+              cardTitle={(course) =>
+                t(course.name, course.nameEn || course.name)
+              }
               columns={columns}
               rowKey={(course, index) =>
                 `${course.code}-${course.class}-${index}`
@@ -339,6 +359,14 @@ export const SharedSchedulePage = () => {
                     "Importing merges these courses into your schedule; nothing you already have is replaced.",
                   )}
                 </p>
+                {cancelledCount > 0 && (
+                  <p className="text-sm text-muted">
+                    {t(
+                      `已停開的 ${cancelledCount} 門課程不會匯入。`,
+                      `${cancelledCount} cancelled course(s) will not be imported.`,
+                    )}
+                  </p>
+                )}
               </>
             ) : (
               <>

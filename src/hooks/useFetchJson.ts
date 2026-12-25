@@ -1,13 +1,27 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 // Module-level cache shared across all hook instances so repeatedly-fetched
 // static JSON (e.g. yms.json) is only requested once per session.
 const jsonCache = new Map<string, Promise<unknown>>();
 
+// 共用同一個網址的元件要一起重試：只重跑按下「重試」的那一個，其他的會停在
+// 錯誤狀態（yms.json 重試成功、選單都回來了，卻仍然說無法確認目前學期）。
+const reloadListeners = new Set<(url: string) => void>();
+
+/**
+ * 伺服器上沒有這份資料（404）。資料是逐學年期發佈的，所以這代表「尚未收錄」，
+ * 重試不會有結果；斷線或伺服器錯誤才值得重試。
+ */
+export class NotFoundError extends Error {}
+
 const fetchJson = <T>(url: string, signal?: AbortSignal): Promise<T> => {
   return fetch(url, { signal }).then((res) => {
     if (!res.ok) {
-      throw new Error(`請求失敗（HTTP ${res.status}）：${url}`);
+      const message = `請求失敗（HTTP ${res.status}）：${url}`;
+
+      throw res.status === 404
+        ? new NotFoundError(message)
+        : new Error(message);
     }
 
     return res.json() as Promise<T>;
@@ -40,21 +54,43 @@ export function useFetchJson<T>(
   const { enabled = true, cache = false } = options;
   const shouldFetch = !!url && enabled;
 
-  const [data, setData] = useState<T | undefined>(undefined);
-  const [fetchState, setFetchState] = useState<{
-    loading: boolean;
+  // 結果跟它的網址一起存，換網址的那一刻舊資料就對不上、自然不會被回傳 ——
+  // 否則切學期時會拿上學期的資料顯示或匯出，新的載入失敗時還會一直留著。
+  const [result, setResult] = useState<{
+    url: string;
+    data?: T;
     error: Error | null;
-  }>({ loading: shouldFetch, error: null });
+  } | null>(null);
+  const current = result?.url === url ? result : null;
   const [reloadToken, setReloadToken] = useState(0);
 
-  const abortRef = useRef<AbortController | null>(null);
+  const reload = useCallback(() => {
+    setResult(null);
+    setReloadToken((token) => token + 1);
+  }, []);
+
+  useEffect(() => {
+    if (!url || !cache) return;
+
+    const listener = (reloadedUrl: string) => {
+      if (reloadedUrl === url) reload();
+    };
+
+    reloadListeners.add(listener);
+
+    return () => {
+      reloadListeners.delete(listener);
+    };
+  }, [url, cache, reload]);
 
   const refetch = useCallback(() => {
     if (url && cache) {
       jsonCache.delete(url);
+      reloadListeners.forEach((listener) => listener(url));
+    } else {
+      reload();
     }
-    setReloadToken((token) => token + 1);
-  }, [url, cache]);
+  }, [url, cache, reload]);
 
   useEffect(() => {
     if (!shouldFetch) {
@@ -63,13 +99,6 @@ export function useFetchJson<T>(
 
     const activeUrl = url as string;
     const controller = new AbortController();
-
-    abortRef.current = controller;
-    // Kicking off the request is the effect's entire purpose here (there is
-    // no external system to subscribe to beforehand), so the loading flag
-    // must be set synchronously as the request starts.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setFetchState({ loading: true, error: null });
 
     // Cached requests intentionally don't use this consumer's AbortSignal:
     // the underlying fetch is shared across every component interested in
@@ -91,13 +120,12 @@ export function useFetchJson<T>(
     request
       .then((json) => {
         if (controller.signal.aborted) return;
-        setData(json);
-        setFetchState({ loading: false, error: null });
+        setResult({ url: activeUrl, data: json, error: null });
       })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return;
-        setFetchState({
-          loading: false,
+        setResult({
+          url: activeUrl,
           error: err instanceof Error ? err : new Error(String(err)),
         });
       });
@@ -108,9 +136,9 @@ export function useFetchJson<T>(
   }, [url, shouldFetch, cache, reloadToken]);
 
   return {
-    data,
-    loading: fetchState.loading,
-    error: fetchState.error,
+    data: current?.data,
+    loading: shouldFetch && !current,
+    error: current?.error ?? null,
     refetch,
   };
 }

@@ -1,15 +1,20 @@
 import {
+  Ref,
   useCallback,
   useDeferredValue,
   useEffect,
+  useImperativeHandle,
   useMemo,
   useRef,
   useState,
 } from "react";
-import { useSearchParams } from "react-router";
+import { useLocation, useSearchParams } from "react-router";
 import { Button, Separator, SearchField, ToggleButton } from "@heroui/react";
 import { Key } from "@react-types/shared";
-import { InformationCircleIcon } from "@heroicons/react/24/outline";
+import {
+  AdjustmentsHorizontalIcon,
+  InformationCircleIcon,
+} from "@heroicons/react/24/outline";
 
 import { PageHeader } from "@/components/page-header.tsx";
 import { SelectionBar } from "@/components/selection-bar.tsx";
@@ -33,11 +38,16 @@ import {
   FILTER_FIELD_CLASS,
   ItemSelector,
 } from "@/components/selectors/itemSelector.tsx";
-import { SchedulePreview, slotKey } from "@/components/schedule-preview.tsx";
+import {
+  SchedulePreview,
+  SchedulePreviewProps,
+  slotKey,
+} from "@/components/schedule-preview.tsx";
 import { convertCourses } from "@/utils/convert-course.ts";
 import { findConflictsAgainstSchedule } from "@/utils/schedule-conflict.ts";
 import { useSelectedCourses } from "@/contexts/selected-courses-context.tsx";
 import { useWishlist } from "@/contexts/wishlist-context.tsx";
+import { useIsMobileViewport } from "@/hooks/useIsMobileViewport.ts";
 import { useMediaQuery } from "@/hooks/useMediaQuery.ts";
 import {
   buildCatalog,
@@ -49,6 +59,11 @@ import { useCourseAddGate } from "@/hooks/useCourseAddGate.ts";
 import { FetchError } from "@/components/fetch-error.tsx";
 import { DataFreshness } from "@/components/data-freshness.tsx";
 import { useT } from "@/i18n/language.tsx";
+import {
+  buildSearchText,
+  matchesKeyword,
+  parseKeyword,
+} from "@/utils/keyword.ts";
 
 // 一次畫多少列。原本是「最多 200 筆、超過的看不到」：音樂學系 (320) 與進修推廣處
 // (274) 光是自己的課就超過上限，學生永遠瀏覽不完自己的系。現在改成分批往下載，
@@ -74,6 +89,7 @@ const COLUMN_KEYS: CourseColumnKey[] = [
 // Query string keys used to sync search filters to the URL so results can
 // be bookmarked/shared.
 const PARAM_YMS = "yms";
+const PARAM_COLLEGE = "college";
 const PARAM_DEPARTMENT = "dept";
 const PARAM_KEYWORD = "q";
 const PARAM_REQUIRED = "req";
@@ -126,9 +142,39 @@ const noop = () => {};
 // 與 Tailwind 的 xl 同寬：夠放下「結果表格 + 迷你課表」兩欄的最小寬度。
 const SIDE_BY_SIDE_QUERY = "(min-width: 1280px)";
 
+type PreviewCourse = (course: PartialCourse | null) => void;
+
+/**
+ * 迷你課表，加上「正在預覽哪一筆結果」這個狀態。
+ *
+ * 狀態放在這裡而不是 SearchPage：滑鼠每移過一列就會改變一次，放在上面會連整頁
+ * 的選單與幾百列結果一起重繪。結果表格透過 ref 通知這裡。
+ */
+const HoverPreview = ({
+  ref,
+  slotsByCode,
+  ...props
+}: SchedulePreviewProps & {
+  ref: Ref<PreviewCourse>;
+  slotsByCode: Map<string, ReturnType<typeof convertCourses>>;
+}) => {
+  const [course, setCourse] = useState<PartialCourse | null>(null);
+
+  useImperativeHandle(ref, () => setCourse, []);
+
+  return (
+    <SchedulePreview
+      {...props}
+      preview={course ? (slotsByCode.get(course.code) ?? []) : undefined}
+      previewName={course?.name}
+    />
+  );
+};
+
 export const SearchPage = () => {
   const t = useT();
   const [searchParams, setSearchParams] = useSearchParams();
+  const { state: historyState } = useLocation();
 
   // Read the initial filter values once from the URL; subsequent user
   // interaction is the source of truth and is written back to the URL below.
@@ -141,15 +187,16 @@ export const SearchPage = () => {
   const [departmentCode, setDepartmentCode] = useState<string>(
     () => searchParams.get(PARAM_DEPARTMENT) || "",
   );
-  // 學院 (dpt_id) — narrows the 科系 (unt_id) list below. Not persisted in the
-  // URL; on restore it's derived from the department (unt_id) instead.
+  // 學院 (dpt_id) — narrows the 科系 (unt_id) list below, and filters by all of
+  // its departments when none is picked. Only that second case is written to the
+  // URL; otherwise it's derived from the department (unt_id) on restore.
   //
   // Only the user's *explicit* choice lives in state: `null` means "hasn't
   // picked one", `""` means they deliberately picked 不限學院. The effective
   // value is computed during render further down, so a URL-restored department
   // doesn't need an effect to write the college back into state.
   const [pickedCollegeCode, setPickedCollegeCode] = useState<string | null>(
-    null,
+    () => searchParams.get(PARAM_COLLEGE),
   );
   const [required, setRequired] = useState<string>(
     () => searchParams.get(PARAM_REQUIRED) || "",
@@ -175,16 +222,21 @@ export const SearchPage = () => {
       ? (value as SortKey)
       : "";
   });
-  // 迷你課表上正在預覽的那一筆結果。
-  const [previewCourse, setPreviewCourse] = useState<PartialCourse | null>(
-    null,
-  );
+  const previewRef = useRef<PreviewCourse>(null);
   // 手機上展開了哪一張結果卡片的時段預覽。觸控沒有 hover，所以桌機「滑過就
   // 預覽」在手機上改成卡片裡的一顆按鈕；一次只開一張，列表才不會被撐得很長。
   const [expandedCode, setExpandedCode] = useState<string | null>(null);
   // 逐鍵輸入時輸入框要立刻跟上，但對三千門課重新篩選＋重繪兩百列可以慢半拍。
   const deferredKeyword = useDeferredValue(keyword);
+  const terms = useMemo(() => parseKeyword(deferredKeyword), [deferredKeyword]);
   const isSideBySide = useMediaQuery(SIDE_BY_SIDE_QUERY);
+  // 手機把次要條件收起來，否則光是篩選列就佔滿第一個畫面，搜尋完看不到結果。
+  const isMobile = useIsMobileViewport();
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const showFilters = !isMobile || mobileFiltersOpen;
+  // 從網址帶時段進來時先展開，使用者才看得到是什麼在限制結果；之後開或關由使用者
+  // 決定，取消最後一格時不會自己收起來。
+  const [slotPanelOpen, setSlotPanelOpen] = useState(slots.size > 0);
   const { selectedCourses, scheduleYms } = useSelectedCourses();
   const { wishlist, wishlistYms } = useWishlist();
   const [year, semester] = yms.split("#");
@@ -219,40 +271,10 @@ export const SearchPage = () => {
   };
 
   const onDepartmentChange = (id: Key | null) => {
+    // 學院可能是由系所反推出來的，清掉系所時要留住它，改成看整個學院。
+    setPickedCollegeCode(collegeCode);
     setDepartmentCode(id?.toString() || "");
   };
-
-  // Keep the URL query string in sync with the current filters so the page
-  // can be bookmarked or shared with the same search results restored.
-  useEffect(() => {
-    const params = new URLSearchParams();
-
-    if (yms) params.set(PARAM_YMS, yms);
-    if (departmentCode) params.set(PARAM_DEPARTMENT, departmentCode);
-    if (keyword) params.set(PARAM_KEYWORD, keyword);
-    if (required) params.set(PARAM_REQUIRED, required);
-    if (campus) params.set(PARAM_CAMPUS, campus);
-    if (slots.size > 0) params.set(PARAM_TIME, [...slots].sort().join("."));
-    if (strictTime) params.set(PARAM_STRICT, "1");
-    if (freeOnly) params.set(PARAM_FREE, "1");
-    if (sortKey) params.set(PARAM_SORT, sortKey);
-
-    setSearchParams(params, { replace: true });
-    // setSearchParams is stable across renders (identity may change but
-    // behavior doesn't); omitting it avoids re-running this effect from its
-    // own updates while still reacting to filter changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    yms,
-    departmentCode,
-    keyword,
-    required,
-    campus,
-    slots,
-    strictTime,
-    freeOnly,
-    sortKey,
-  ]);
 
   // courses.json is the whole catalogue. The two index files are still fetched
   // because each carries ~200 courses courses.json does not have (ones no class
@@ -264,38 +286,51 @@ export const SearchPage = () => {
     refetch: refetchCourses,
   } = useCourseCatalog(yms);
 
-  const { data: teacherIndex } = useCourseIndex<TeacherUnit>(
-    yms,
-    "teachers.json",
-  );
-  const { data: locationIndex } = useCourseIndex<LocationEntry>(
-    yms,
-    "locations.json",
-  );
+  const { data: teacherIndex, loading: teachersLoading } =
+    useCourseIndex<TeacherUnit>(yms, "teachers.json");
+  const { data: locationIndex, loading: locationsLoading } =
+    useCourseIndex<LocationEntry>(yms, "locations.json");
 
   const units = teacherIndex?.entries ?? [];
 
   // 學院→科系 master data. Failures/absence (e.g. an old year without a
   // backfilled file) are non-fatal: the department selector falls back to the
   // flat teacher units below, so course search keeps working.
-  const { data: colleges = [] } = useFetchJson<CollegeItem[]>(
+  const { data: allColleges, loading: collegesLoading } = useFetchJson<
+    CollegeItem[]
+  >(
     yms
       ? `${siteConfig.links.github.api}/${year}/${semester}/departments.json`
       : null,
   );
+  // 「校際選課」底下沒有任何系所，選了也篩不出東西。
+  const colleges = useMemo(
+    () =>
+      (allColleges ?? []).filter((college) => college.departments.length > 0),
+    [allColleges],
+  );
 
-  const loading = coursesLoading;
+  // 新學期剛開始時 courses.json 會是空的，但教師索引已經有課名、教師與時間。這時
+  // 要等索引檔到齊，才知道到底有沒有東西可以查。
+  const isPartialData = courses?.length === 0;
+  const loading =
+    coursesLoading || (isPartialData && (teachersLoading || locationsLoading));
   const error = coursesError;
   const refetch = refetchCourses;
 
+  // courses.json 還沒到（或失敗）時只有索引檔的那兩百多門，拿來算筆數會變成
+  // 「共計 7 筆」配上「載入失敗」，所以當成還沒有資料。
   const allCourses = useMemo(
-    () => [
-      ...buildCatalog(
-        courses,
-        teacherIndex?.extraCourses,
-        locationIndex?.extraCourses,
-      ).byCode.values(),
-    ],
+    () =>
+      courses
+        ? [
+            ...buildCatalog(
+              courses,
+              teacherIndex?.extraCourses,
+              locationIndex?.extraCourses,
+            ).byCode.values(),
+          ]
+        : [],
     [courses, teacherIndex, locationIndex],
   );
 
@@ -327,6 +362,18 @@ export const SearchPage = () => {
     pickedCollegeCode ??
     (departmentCode ? (collegeByDepartment.get(departmentCode) ?? "") : "");
 
+  // 系所篩選實際比對的代碼：選了系所就是它，只選學院就是底下全部系所，都沒選是
+  // null。網址上的學院代碼在這個學年期不存在時也當成沒選。
+  const departmentCodes = useMemo(() => {
+    if (departmentCode) return [departmentCode];
+
+    return (
+      colleges
+        .find((college) => college.code === collegeCode)
+        ?.departments.map((department) => department.code) ?? null
+    );
+  }, [departmentCode, collegeCode, colleges]);
+
   // 科系 options: the selected 學院's departments in cascade mode, or the flat
   // teacher units as a fallback when departments.json is unavailable.
   const departmentItems = useCascade
@@ -345,6 +392,24 @@ export const SearchPage = () => {
 
     return map;
   }, [allCourses]);
+
+  const searchTextByCode = useMemo(
+    () =>
+      new Map(
+        allCourses.map((course) => [
+          course.code,
+          buildSearchText(
+            course.name,
+            course.nameEn,
+            course.code,
+            course.teacher,
+            course.class,
+            course.classroom,
+          ),
+        ]),
+      ),
+    [allCourses],
+  );
 
   // 我的課表只屬於一個學年期；看別的學年期時，拿它來比衝堂沒有意義。
   const scheduleApplies = scheduleYms !== null && scheduleYms === yms;
@@ -370,8 +435,8 @@ export const SearchPage = () => {
   }, [slotsByCode, scheduledSlots]);
 
   const hasFilter =
-    deferredKeyword.trim().length > 0 ||
-    departmentCode.length > 0 ||
+    terms.length > 0 ||
+    departmentCodes !== null ||
     required.length > 0 ||
     campus.length > 0 ||
     slots.size > 0;
@@ -381,7 +446,10 @@ export const SearchPage = () => {
   // 旁邊的數字就會變成 0，看不出切過去會有幾筆。
   const matches = useCallback(
     (course: PartialCourse, skip?: "required" | "campus") => {
-      if (departmentCode && !course.departmentCodes?.includes(departmentCode)) {
+      if (
+        departmentCodes &&
+        !course.departmentCodes?.some((code) => departmentCodes.includes(code))
+      ) {
         return false;
       }
 
@@ -414,21 +482,10 @@ export const SearchPage = () => {
         return false;
       }
 
-      const normalizedKeyword = deferredKeyword.trim().toLowerCase();
-
-      if (!normalizedKeyword) return true;
-
-      return [
-        course.name,
-        course.nameEn,
-        course.code,
-        course.teacher,
-        course.class,
-        course.classroom,
-      ].some((field) => field?.toLowerCase().includes(normalizedKeyword));
+      return matchesKeyword(searchTextByCode.get(course.code) ?? "", terms);
     },
     [
-      departmentCode,
+      departmentCodes,
       required,
       campus,
       slots,
@@ -437,7 +494,8 @@ export const SearchPage = () => {
       scheduleApplies,
       conflictingCodes,
       slotsByCode,
-      deferredKeyword,
+      searchTextByCode,
+      terms,
     ],
   );
 
@@ -503,6 +561,8 @@ export const SearchPage = () => {
   };
 
   const clearFilters = () => {
+    setPickedCollegeCode(null);
+    setDepartmentCode("");
     setKeyword("");
     setRequired("");
     setCampus("");
@@ -512,31 +572,62 @@ export const SearchPage = () => {
   };
 
   const activeFilterCount =
+    // 選了系所時學院是反推出來的，兩個算同一個條件。
+    (departmentCode || collegeCode ? 1 : 0) +
     (keyword ? 1 : 0) +
     (required ? 1 : 0) +
     (campus ? 1 : 0) +
     (slots.size > 0 ? 1 : 0) +
-    (freeOnly ? 1 : 0);
+    (freeOnly && scheduleApplies ? 1 : 0);
+  // 關鍵字一直看得到，不算在手機的「篩選」按鈕裡。
+  const hiddenFilterCount = activeFilterCount - (keyword ? 1 : 0);
 
   const schedulePreview = (
-    <SchedulePreview
-      preview={
-        previewCourse ? (slotsByCode.get(previewCourse.code) ?? []) : undefined
-      }
-      previewName={previewCourse?.name}
+    <HoverPreview
+      ref={previewRef}
       scheduled={scheduledSlots}
       selectedSlots={slots}
+      slotsByCode={slotsByCode}
       wished={wishedSlots}
       onClearSlots={() => setSlots(new Set())}
       onToggleSlot={toggleSlot}
     />
   );
 
+  // 手機上收在「篩選」按鈕後面，所以跟其他次要條件一起渲染；桌機跟學年期同一列。
+  const unitFilters = (
+    <>
+      {/* 還在載入時先佔住位置，才不會載完又把旁邊的系所選單擠開。 */}
+      {(useCascade || !yms || collegesLoading) && (
+        <ItemSelector
+          className={FILTER_FIELD_CLASS}
+          items={colleges}
+          label={t("選擇學院", "College")}
+          placeholder={t("不限學院", "Any college")}
+          selectedKey={collegeCode || null}
+          onChange={onCollegeChange}
+        />
+      )}
+      <ItemSelector
+        className={FILTER_FIELD_CLASS}
+        items={departmentItems}
+        label={t("選擇系所", "Department")}
+        placeholder={
+          useCascade && !collegeCode
+            ? t("請先選擇學院", "Pick a college first")
+            : t("不限系所", "Any department")
+        }
+        selectedKey={departmentCode || null}
+        onChange={onDepartmentChange}
+      />
+    </>
+  );
+
   // 已經展開到第幾筆。跟著「是哪一組篩選條件」一起存：條件一變，存的 key 就
   // 對不上，自然回到第一批 —— 不需要另外寫一個 effect 去重設。
   const filterKey = [
     yms,
-    departmentCode,
+    departmentCode || collegeCode,
     deferredKeyword,
     required,
     campus,
@@ -545,8 +636,48 @@ export const SearchPage = () => {
     freeOnly,
     sortKey,
   ].join("|");
-  const [paging, setPaging] = useState({ key: filterKey, count: PAGE_SIZE });
+  const [paging, setPaging] = useState({
+    key: filterKey,
+    count: Number(historyState?.visibleCount) || PAGE_SIZE,
+  });
   const visibleCount = paging.key === filterKey ? paging.count : PAGE_SIZE;
+
+  // Keep the URL query string in sync with the current filters so the page
+  // can be bookmarked or shared with the same search results restored.
+  useEffect(() => {
+    const params = new URLSearchParams();
+
+    if (yms) params.set(PARAM_YMS, yms);
+    if (departmentCode) params.set(PARAM_DEPARTMENT, departmentCode);
+    else if (collegeCode) params.set(PARAM_COLLEGE, collegeCode);
+    if (keyword) params.set(PARAM_KEYWORD, keyword);
+    if (required) params.set(PARAM_REQUIRED, required);
+    if (campus) params.set(PARAM_CAMPUS, campus);
+    if (slots.size > 0) params.set(PARAM_TIME, [...slots].sort().join("."));
+    if (strictTime) params.set(PARAM_STRICT, "1");
+    if (freeOnly) params.set(PARAM_FREE, "1");
+    if (sortKey) params.set(PARAM_SORT, sortKey);
+
+    // 展開到第幾筆不屬於連結的一部分，放在 history state：從教室地圖按上一頁
+    // 回來時還在，貼給別人的網址則不會帶著它。
+    setSearchParams(params, { replace: true, state: { visibleCount } });
+    // setSearchParams is stable across renders (identity may change but
+    // behavior doesn't); omitting it avoids re-running this effect from its
+    // own updates while still reacting to filter changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    yms,
+    departmentCode,
+    collegeCode,
+    keyword,
+    required,
+    campus,
+    slots,
+    strictTime,
+    freeOnly,
+    sortKey,
+    visibleCount,
+  ]);
 
   const renderResults = () => {
     if (!yms) {
@@ -558,7 +689,15 @@ export const SearchPage = () => {
     if (error) {
       return (
         <FetchError
-          message={t("課程資料載入失敗。", "Failed to load course data.")}
+          error={error}
+          message={t(
+            "課程資料載入失敗，請檢查網路連線後重試。",
+            "Failed to load course data. Check your connection and try again.",
+          )}
+          missingMessage={t(
+            "這個學年期沒有收錄課程資料，請改選其他學年期。",
+            "There is no course data for this semester. Try another one.",
+          )}
           onRetry={refetch}
         />
       );
@@ -567,6 +706,17 @@ export const SearchPage = () => {
     if (loading) {
       return (
         <ListSkeleton className="mt-4" label={t("課程資料", "course data")} />
+      );
+    }
+
+    if (allCourses.length === 0) {
+      return (
+        <EmptyState
+          title={t(
+            "這個學年期還沒有課程資料，請改選其他學年期。",
+            "There is no course data for this semester yet. Try another one.",
+          )}
+        />
       );
     }
 
@@ -663,7 +813,7 @@ export const SearchPage = () => {
           columns={columns}
           courses={displayedCourses}
           yms={yms}
-          onRowHover={setPreviewCourse}
+          onRowHover={(course) => previewRef.current?.(course)}
         />
         {remaining > 0 && (
           <div className="mt-4 flex flex-col items-center gap-1">
@@ -711,28 +861,7 @@ export const SearchPage = () => {
               initialKey={yms || undefined}
               onChange={onYmsChange}
             />
-            {useCascade && (
-              <ItemSelector
-                className={FILTER_FIELD_CLASS}
-                items={colleges}
-                label={t("選擇學院", "College")}
-                placeholder={t("不限學院", "Any college")}
-                selectedKey={collegeCode || null}
-                onChange={onCollegeChange}
-              />
-            )}
-            <ItemSelector
-              className={FILTER_FIELD_CLASS}
-              items={departmentItems}
-              label={t("選擇系所", "Department")}
-              placeholder={
-                useCascade && !collegeCode
-                  ? t("請先選擇學院", "Pick a college first")
-                  : t("不限系所", "Any department")
-              }
-              selectedKey={departmentCode || null}
-              onChange={onDepartmentChange}
-            />
+            {!isMobile && unitFilters}
           </div>
           <SearchField className="w-full" value={keyword} onChange={setKeyword}>
             <SearchField.Group>
@@ -764,90 +893,117 @@ export const SearchPage = () => {
               ))}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-muted">
-                {t("必選修", "Required / elective")}
-              </span>
-              {REQUIRED_OPTIONS.map((option) => (
-                <ToggleButton
-                  key={option}
-                  isSelected={required === option}
-                  size="sm"
-                  onChange={(selected) => setRequired(selected ? option : "")}
-                >
-                  {t(option, OPTION_LABELS_EN[option] ?? option)}
-                  {hasFilter && (
-                    <span className="text-xs opacity-70 tabular-nums">
-                      {facetCounts.required[option]}
-                    </span>
-                  )}
-                </ToggleButton>
-              ))}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-muted">{t("校區", "Campus")}</span>
-              {CAMPUS_OPTIONS.map((option) => (
-                <ToggleButton
-                  key={option}
-                  isSelected={campus === option}
-                  size="sm"
-                  onChange={(selected) => setCampus(selected ? option : "")}
-                >
-                  {t(option, OPTION_LABELS_EN[option] ?? option)}
-                  {hasFilter && (
-                    <span className="text-xs opacity-70 tabular-nums">
-                      {facetCounts.campus[option]}
-                    </span>
-                  )}
-                </ToggleButton>
-              ))}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <ToggleButton
-                // 沒有可比對的課表時這個條件什麼都不會濾掉，與其讓它看起來
-                // 有作用，不如直接停用。
-                isDisabled={!scheduleApplies}
-                isSelected={freeOnly && scheduleApplies}
+            {isMobile && (
+              <Button
+                aria-expanded={mobileFiltersOpen}
+                className="ml-auto"
                 size="sm"
-                onChange={setFreeOnly}
+                variant="secondary"
+                onPress={() => setMobileFiltersOpen((open) => !open)}
               >
-                {t("只顯示不衝堂", "No time conflicts only")}
-              </ToggleButton>
-              {slots.size > 0 && (
-                <ToggleButton
-                  isSelected={strictTime}
-                  size="sm"
-                  onChange={setStrictTime}
-                >
-                  {t(
-                    "每一節都在所選時段內",
-                    "Every period within the selected slots",
-                  )}
-                </ToggleButton>
-              )}
-            </div>
-
-            <label className="flex items-center gap-2">
-              <span className="text-muted">{t("排序", "Sort by")}</span>
-              <select
-                className="rounded-lg border border-border bg-surface px-2 py-1 text-sm"
-                value={sortKey}
-                onChange={(event) => setSortKey(event.target.value as SortKey)}
-              >
-                {SORT_OPTIONS.map((option) => (
-                  <option key={option.key} value={option.key}>
-                    {t(option.label, option.labelEn)}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            {activeFilterCount > 0 && (
-              <Button size="sm" variant="ghost" onPress={clearFilters}>
-                {t("清除全部條件", "Clear all filters")}
+                <AdjustmentsHorizontalIcon className="size-4" />
+                {hiddenFilterCount > 0
+                  ? t(
+                      `篩選（${hiddenFilterCount}）`,
+                      `Filters (${hiddenFilterCount})`,
+                    )
+                  : t("篩選", "Filters")}
               </Button>
+            )}
+
+            {showFilters && (
+              <>
+                {isMobile && unitFilters}
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-muted">
+                    {t("必選修", "Required / elective")}
+                  </span>
+                  {REQUIRED_OPTIONS.map((option) => (
+                    <ToggleButton
+                      key={option}
+                      isSelected={required === option}
+                      size="sm"
+                      onChange={(selected) =>
+                        setRequired(selected ? option : "")
+                      }
+                    >
+                      {t(option, OPTION_LABELS_EN[option] ?? option)}
+                      {hasFilter && (
+                        <span className="text-xs opacity-70 tabular-nums">
+                          {facetCounts.required[option]}
+                        </span>
+                      )}
+                    </ToggleButton>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-muted">{t("校區", "Campus")}</span>
+                  {CAMPUS_OPTIONS.map((option) => (
+                    <ToggleButton
+                      key={option}
+                      isSelected={campus === option}
+                      size="sm"
+                      onChange={(selected) => setCampus(selected ? option : "")}
+                    >
+                      {t(option, OPTION_LABELS_EN[option] ?? option)}
+                      {hasFilter && (
+                        <span className="text-xs opacity-70 tabular-nums">
+                          {facetCounts.campus[option]}
+                        </span>
+                      )}
+                    </ToggleButton>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <ToggleButton
+                    // 沒有可比對的課表時這個條件什麼都不會濾掉，與其讓它看起來
+                    // 有作用，不如直接停用。
+                    isDisabled={!scheduleApplies}
+                    isSelected={freeOnly && scheduleApplies}
+                    size="sm"
+                    onChange={setFreeOnly}
+                  >
+                    {t("只顯示不衝堂", "No time conflicts only")}
+                  </ToggleButton>
+                  {slots.size > 0 && (
+                    <ToggleButton
+                      isSelected={strictTime}
+                      size="sm"
+                      onChange={setStrictTime}
+                    >
+                      {t(
+                        "每一節都在所選時段內",
+                        "Every period within the selected slots",
+                      )}
+                    </ToggleButton>
+                  )}
+                </div>
+
+                <label className="flex items-center gap-2">
+                  <span className="text-muted">{t("排序", "Sort by")}</span>
+                  <select
+                    className="rounded-lg border border-border bg-surface px-2 py-1 text-sm"
+                    value={sortKey}
+                    onChange={(event) =>
+                      setSortKey(event.target.value as SortKey)
+                    }
+                  >
+                    {SORT_OPTIONS.map((option) => (
+                      <option key={option.key} value={option.key}>
+                        {t(option.label, option.labelEn)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                {activeFilterCount > 0 && (
+                  <Button size="sm" variant="ghost" onPress={clearFilters}>
+                    {t("清除全部條件", "Clear all filters")}
+                  </Button>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -855,13 +1011,13 @@ export const SearchPage = () => {
 
         <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_19rem] xl:items-start xl:gap-6">
           <div className="min-w-0">
-            {/* 窄螢幕放不下並排的兩欄，迷你課表收進可展開的區塊；有時段條件時
-                預設展開，否則使用者看不到是什麼在限制結果。只渲染其中一份
+            {/* 窄螢幕放不下並排的兩欄，迷你課表收進可展開的區塊。只渲染其中一份
                 （見 useMediaQuery），兩份同時存在的話 aria-live 會念兩次。 */}
-            {!isSideBySide && yms && (
+            {!isSideBySide && yms && showFilters && (
               <details
                 className="mb-4 rounded-lg border border-border"
-                open={slots.size > 0}
+                open={slotPanelOpen}
+                onToggle={(event) => setSlotPanelOpen(event.currentTarget.open)}
               >
                 <summary className="cursor-pointer px-4 py-2.5 text-sm font-medium">
                   {t("我的課表與時段篩選", "My schedule & time filter")}
@@ -877,7 +1033,7 @@ export const SearchPage = () => {
                 <div className="px-4 pb-4">{schedulePreview}</div>
               </details>
             )}
-            {filteredCourses.length > 0 && (
+            {(filteredCourses.length > 0 || isPartialData) && (
               <div className="flex w-full flex-wrap items-baseline justify-between gap-x-4 text-sm">
                 <DataFreshness className="text-xs text-muted" yms={yms} />
                 <span aria-live="polite" className="ml-auto">
@@ -887,6 +1043,17 @@ export const SearchPage = () => {
                   )}
                 </span>
               </div>
+            )}
+            {isPartialData && !loading && allCourses.length > 0 && (
+              <Notice
+                className="my-2"
+                icon={<InformationCircleIcon width={18} />}
+              >
+                {t(
+                  "這個學年期還沒有完整的課程資料，目前只查得到部分課程的課名、教師、班級與時間；系所、必選修與校區條件查不到東西。",
+                  "This semester doesn't have full course data yet. Only the name, instructor, class and time of some courses are available, and the department, type and campus filters won't match anything.",
+                )}
+              </Notice>
             )}
             {renderResults()}
           </div>

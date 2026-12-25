@@ -16,6 +16,13 @@ const convertCourse = (course: PartialCourse): WeeklyScheduleCourse[] => {
     日: 6,
   };
 
+  // 上課時間看人在哪一間教室，所以教室前綴（「天母 D412」）優先於開課校區；
+  // 有一門天母開的課其實在博愛上。通識的五欄資料兩者都沒有，校區寫在班級結尾
+  // （「通識課程 (博愛)」）；都看不出來才留空。
+  const campus =
+    /^(博愛|天母)/.exec(course.classroom ?? "")?.[0] ??
+    (course.campus || /\((博愛|天母)\)$/.exec(course.class ?? "")?.[1]);
+
   const courses: WeeklyScheduleCourse[] = [];
   let match;
 
@@ -55,6 +62,7 @@ const convertCourse = (course: PartialCourse): WeeklyScheduleCourse[] => {
       period: startPeriod,
       duration,
       classroom: course.classroom || undefined,
+      campus,
     });
   }
 

@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { Link } from "@heroui/react";
+import clsx from "clsx";
 
 import { CalendarEvent, CalendarItem } from "@/interfaces/globals.ts";
 import { siteConfig } from "@/config/site.ts";
@@ -62,15 +63,14 @@ const DashboardCard = ({
  * 而不是顯示錯誤 —— 這一區是錦上添花，不該在首頁正中央擺一個紅色的重試按鈕。
  */
 export const HomeDashboard = () => {
-  const { defaultCode, displayNameOf } = useYms();
+  const { defaultCode, displayNameOf, loading: ymsLoading } = useYms();
   const { selectedCourses, scheduleYms } = useSelectedCourses();
   const [year, semester] = (defaultCode ?? "").split("#");
   const t = useT();
 
-  const { data: calendars } = useFetchJson<CalendarItem[]>(
-    `${siteConfig.links.github.api}/calendar.json`,
-    { cache: true },
-  );
+  const { data: calendars, loading: calendarsLoading } = useFetchJson<
+    CalendarItem[]
+  >(`${siteConfig.links.github.api}/calendar.json`, { cache: true });
 
   // 只有 parsed === true 才有 <year>/<semester>.json；undefined 代表爬蟲還沒
   // 重新發佈，當成有的話每次進首頁都會打一個 404（見 CLAUDE.md /calendar 一節）。
@@ -83,12 +83,17 @@ export const HomeDashboard = () => {
         item.parsed === true,
     );
 
-  const { data: events } = useFetchJson<CalendarEvent[]>(
+  const { data: events, loading: eventsLoading } = useFetchJson<
+    CalendarEvent[]
+  >(
     hasStructuredCalendar
       ? `${siteConfig.links.github.api}/calendar/${year}/${semester}.json`
       : null,
     { cache: true },
   );
+
+  // 還不知道行事曆那兩塊會不會有內容。先把位置留著，載入後才不會把公告往下推。
+  const calendarPending = ymsLoading || calendarsLoading || eventsLoading;
 
   // 日期只取到「天」，整個元件的生命週期內當成不變。
   const today = useMemo(() => {
@@ -148,7 +153,10 @@ export const HomeDashboard = () => {
   }, [events, today]);
 
   const todayIndex = (today.getDay() + 6) % 7;
-  const scheduleIsCurrent = scheduleYms !== null && scheduleYms === defaultCode;
+  // 還不知道目前學期時先當成是，讓今天的課佔住位置，但在確認之前不顯示（見下面的
+  // invisible）。
+  const scheduleIsCurrent =
+    scheduleYms !== null && (ymsLoading || scheduleYms === defaultCode);
   const todayCourses = useMemo(
     () =>
       scheduleIsCurrent
@@ -159,7 +167,7 @@ export const HomeDashboard = () => {
     [scheduleIsCurrent, selectedCourses, todayIndex],
   );
 
-  if (!defaultCode) return null;
+  if (!defaultCode && !ymsLoading) return null;
 
   return (
     <div className="grid w-full max-w-4xl gap-3 md:grid-cols-3">
@@ -167,11 +175,13 @@ export const HomeDashboard = () => {
         action={{ label: t("行事曆", "Calendar"), href: "/calendar" }}
         title={t("本學期", "This semester")}
       >
-        <p className="text-sm">{semesterName(displayNameOf(defaultCode), t)}</p>
-        {termStatus && (
-          <p className="text-2xl font-semibold">
-            {termStatus.headline}
-            {termStatus.detail && (
+        <p className="min-h-5 text-sm">
+          {semesterName(displayNameOf(defaultCode), t)}
+        </p>
+        {(termStatus || calendarPending) && (
+          <p className="min-h-8 text-2xl font-semibold">
+            {termStatus?.headline}
+            {termStatus?.detail && (
               <span className="ml-2 text-sm font-normal text-danger">
                 {termStatus.detail}
               </span>
@@ -195,11 +205,16 @@ export const HomeDashboard = () => {
             </Link>
           </p>
         ) : todayCourses.length === 0 ? (
-          <p className="text-sm text-muted">
+          <p className={clsx("text-sm text-muted", ymsLoading && "invisible")}>
             {t("今天沒有課。", "No classes today.")}
           </p>
         ) : (
-          <ul className="flex flex-col gap-1.5 text-sm">
+          <ul
+            className={clsx(
+              "flex flex-col gap-1.5 text-sm",
+              ymsLoading && "invisible",
+            )}
+          >
             {todayCourses.map((slot) => {
               const end = slot.period + (slot.duration || 1) - 1;
 
@@ -225,12 +240,13 @@ export const HomeDashboard = () => {
         )}
       </DashboardCard>
 
-      {upcoming.length > 0 && (
+      {(upcoming.length > 0 || calendarPending) && (
         <DashboardCard
           action={{ label: t("全部", "All"), href: "/calendar" }}
           title={t("接下來", "Coming up")}
         >
-          <ul className="flex flex-col gap-1.5 text-sm">
+          {/* min-h 是四筆單行事件的高度，載入前後才會一樣高。 */}
+          <ul className="flex min-h-24.5 flex-col gap-1.5 text-sm">
             {upcoming.map((event, index) => (
               <li key={`${event.date}-${index}`} className="flex gap-2">
                 <span

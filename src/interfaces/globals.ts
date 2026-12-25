@@ -200,6 +200,8 @@ export interface WeeklyScheduleCourse {
   color?: string; // Optional color for the course display
   // 教室。/share 的連結只帶五個欄位，所以分享來的課表沒有這一欄。
   classroom?: string;
+  /** 上課校區「博愛」／「天母」，決定用哪一張節次表；不知道就沒有這一欄。 */
+  campus?: string;
 }
 
 export interface CampusTimeMapping {

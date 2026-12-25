@@ -127,7 +127,8 @@ export const LocationSearchPage = () => {
         {(indexError || (!!location && coursesError)) && (
           <FetchError
             className="mt-4"
-            message={t(
+            error={indexError || coursesError}
+            missingMessage={t(
               "這個學年期尚未收錄地點課表，請改選其他學年期。",
               "Room schedules are not available for this semester yet. Try another one.",
             )}
@@ -138,7 +139,7 @@ export const LocationSearchPage = () => {
           />
         )}
         <Separator className="my-6 max-w-5xl w-full" />
-        <div className="w-full max-w-5xl">
+        <div className="flex w-full max-w-5xl flex-col">
           {selectedLocation ? (
             locationCourses.length === 0 ? (
               <EmptyState
@@ -173,9 +174,10 @@ export const LocationSearchPage = () => {
                   courses={locationCourses}
                   yms={yms}
                 />
+                {/* 手機上排在週課表後面：先看得到整週的課，再往下捲課程卡片。 */}
                 <SelectableCourseTable
                   canAdd={canAdd}
-                  className="mt-4"
+                  className="mt-4 max-md:order-1"
                   columns={columns}
                   courses={locationCourses}
                   yms={yms}
@@ -187,6 +189,13 @@ export const LocationSearchPage = () => {
                 />
               </>
             )
+          ) : indexError ? null : index?.entries.length === 0 ? (
+            <EmptyState
+              title={t(
+                "這個學年期還沒有教室排課資料，請改選其他學年期。",
+                "There is no room data for this semester yet. Try another one.",
+              )}
+            />
           ) : (
             <EmptyState
               description={t(

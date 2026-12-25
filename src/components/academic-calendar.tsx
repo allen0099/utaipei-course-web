@@ -1,8 +1,9 @@
 import { Button, Card, Chip, ToggleButton } from "@heroui/react";
 import clsx from "clsx";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { CalendarEvent } from "@/interfaces/globals";
+import { DISCLAIMER_OFFSET_VAR } from "@/components/disclaimer.tsx";
 import { cardTitle, sectionTitle } from "@/components/primitives.ts";
 import { Language, useLanguage } from "@/i18n/language.tsx";
 
@@ -15,6 +16,7 @@ const UNIT_NAMES: Record<string, string> = {
   教: "教務處",
   學: "學務處",
   秘: "秘書室",
+  人: "人事室",
   體: "體育處",
   研: "研發處",
   研發: "研發處",
@@ -30,6 +32,7 @@ const UNIT_NAMES_EN: Record<string, string> = {
   教: "Academic Affairs",
   學: "Student Affairs",
   秘: "Secretariat",
+  人: "Personnel Office",
   體: "Physical Education",
   研: "Research & Development",
   研發: "Research & Development",
@@ -155,6 +158,8 @@ const formatDateLabel = (event: CalendarEvent, language: Language): string => {
 
 interface MonthCarouselProps {
   months: MonthGrid[];
+  /** "YYYY-MM-DD" */
+  today: string;
   eventsByDate: Map<string, CalendarEvent[]>;
   selectedDate: string | null;
   onSelectDate: (date: string | null) => void;
@@ -164,19 +169,33 @@ interface MonthCarouselProps {
  * 桌機把整學期的月份並排成格狀；手機一次只放得下一個月，改用 scroll-snap 輪播，
  * 直接沿用原生觸控左右滑動。
  *
- * 換學期時要回到第一個月，作法是由父層以 key 讓本元件重新掛載，捲動位置與
- * activeMonth 都會自然歸零，不必在 effect 裡 setState。
+ * 一開始停在今天所在的月份，今天不在這個學期裡就是第一個月。換學期時要重來一次，
+ * 作法是由父層以 key 讓本元件重新掛載，不必在 effect 裡 setState。
  */
 const MonthCarousel = ({
   months,
+  today,
   eventsByDate,
   selectedDate,
   onSelectDate,
 }: MonthCarouselProps) => {
-  const [activeMonth, setActiveMonth] = useState(0);
+  const [initialMonth] = useState(() =>
+    Math.max(
+      0,
+      months.findIndex((month) => month.cells.includes(today)),
+    ),
+  );
+  const [activeMonth, setActiveMonth] = useState(initialMonth);
   const { language, t } = useLanguage();
   const weekdays = language === "en" ? WEEKDAYS_EN_NARROW : WEEKDAYS;
   const carouselRef = useRef<HTMLDivElement>(null);
+
+  // 在繪製前就捲到定位，畫面才不會先閃過第一個月。桌機沒有水平捲動，不受影響。
+  useLayoutEffect(() => {
+    const carousel = carouselRef.current;
+
+    if (carousel) carousel.scrollLeft = initialMonth * carousel.clientWidth;
+  }, [initialMonth]);
 
   /**
    * 由捲動位置回推目前停在第幾個月。每張卡片剛好等於容器寬度且無間距，
@@ -239,17 +258,22 @@ const MonthCarousel = ({
                 const dayEvents = eventsByDate.get(date) ?? [];
                 const holiday = dayEvents.some((e) => e.isHoliday);
                 const selected = selectedDate === date;
+                const isToday = date === today;
+                const dateLabel = isToday
+                  ? t(`${date}（今天）`, `${date} (today)`)
+                  : date;
 
                 return (
                   <button
                     key={date}
+                    aria-current={isToday ? "date" : undefined}
                     aria-label={
                       dayEvents.length > 0
                         ? t(
-                            `${date}，${dayEvents.length} 個事件`,
-                            `${date}, ${dayEvents.length} ${dayEvents.length === 1 ? "event" : "events"}`,
+                            `${dateLabel}，${dayEvents.length} 個事件`,
+                            `${dateLabel}, ${dayEvents.length} ${dayEvents.length === 1 ? "event" : "events"}`,
                           )
-                        : date
+                        : dateLabel
                     }
                     aria-pressed={selected}
                     className={clsx(
@@ -266,7 +290,14 @@ const MonthCarousel = ({
                     type="button"
                     onClick={() => onSelectDate(selected ? null : date)}
                   >
-                    {parseISODate(date).getDate()}
+                    <span
+                      className={clsx(
+                        isToday &&
+                          "inline-grid size-6 place-items-center rounded-full bg-accent font-semibold text-accent-foreground",
+                      )}
+                    >
+                      {parseISODate(date).getDate()}
+                    </span>
                   </button>
                 );
               })}
@@ -277,7 +308,7 @@ const MonthCarousel = ({
 
       {/* 輪播沒有捲軸，用圓點交代總共幾個月、目前在哪一個，也提供不靠滑動的切換方式 */}
       {months.length > 1 && (
-        <div className="mt-3 flex justify-center gap-2 sm:hidden">
+        <div className="mt-1 flex justify-center sm:hidden">
           {months.map((month, index) => (
             <button
               key={month.key}
@@ -286,15 +317,20 @@ const MonthCarousel = ({
                 `跳至 ${monthLabel(month, "zh")}`,
                 `Go to ${monthLabel(month, "en")}`,
               )}
-              className={clsx(
-                "size-2 rounded-full transition-colors",
-                index === activeMonth
-                  ? "bg-blue-500 dark:bg-blue-400"
-                  : "bg-muted/40",
-              )}
+              // 圓點只有 8px，按鈕留 24px 才點得準（WCAG 2.5.8）。
+              className="grid size-6 place-items-center"
               type="button"
               onClick={() => goToMonth(index)}
-            />
+            >
+              <span
+                className={clsx(
+                  "size-2 rounded-full transition-colors",
+                  index === activeMonth
+                    ? "bg-blue-500 dark:bg-blue-400"
+                    : "bg-muted/40",
+                )}
+              />
+            </button>
           ))}
         </div>
       )}
@@ -311,7 +347,20 @@ const MonthCarousel = ({
 export const AcademicCalendar = ({ events }: AcademicCalendarProps) => {
   const [activeUnits, setActiveUnits] = useState<string[]>([]);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  // 掛載當下的日期，取一次就好：render 必須是純的。
+  const [today] = useState(() => toISODate(new Date()));
+  const eventListRef = useRef<HTMLDivElement>(null);
   const { language, t } = useLanguage();
+
+  // 事件清單在月曆與單位篩選下面，手機上點了日期多半看不到它變了。
+  useEffect(() => {
+    if (selectedDate) {
+      eventListRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "nearest",
+      });
+    }
+  }, [selectedDate]);
 
   const units = useMemo(() => {
     const seen = new Map<string, number>();
@@ -397,17 +446,25 @@ export const AcademicCalendar = ({ events }: AcademicCalendarProps) => {
       )}
 
       <div className="order-1 sm:order-2">
-        {/* key 讓換學期時整個輪播重新掛載，捲動位置與目前月份自然歸零 */}
+        {/* key 讓換學期時整個輪播重新掛載，重新決定要停在哪個月 */}
         <MonthCarousel
           key={months[0]?.key ?? "empty"}
           eventsByDate={eventsByDate}
           months={months}
           selectedDate={selectedDate}
+          today={today}
           onSelectDate={setSelectedDate}
         />
       </div>
 
-      <div className="order-3 flex flex-col gap-2">
+      <div
+        ref={eventListRef}
+        className="order-3 flex scroll-mt-20 flex-col gap-2"
+        // 免責橫幅還在的時候會蓋住畫面底部。
+        style={{
+          scrollMarginBottom: `calc(1rem + var(${DISCLAIMER_OFFSET_VAR}, 0px))`,
+        }}
+      >
         <div className="flex flex-wrap items-center gap-2">
           <h2 className={sectionTitle({ size: "sm" })}>
             {selectedDate

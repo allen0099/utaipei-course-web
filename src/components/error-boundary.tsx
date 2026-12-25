@@ -5,6 +5,8 @@ import { title, subtitle } from "@/components/primitives.ts";
 
 interface ErrorBoundaryProps {
   children: ReactNode;
+  /** 改變時從錯誤畫面復原，讓「上一頁」與換頁不會一直停在錯誤頁。 */
+  resetKey?: string;
 }
 
 interface ErrorBoundaryState {
@@ -28,6 +30,17 @@ export class ErrorBoundary extends Component<
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     // eslint-disable-next-line no-console
     console.error("Uncaught error rendering the app:", error, errorInfo);
+  }
+
+  // 不用 key 重新掛載：那會連 Suspense 一起換新，每次換頁都閃一下載入畫面。
+  // 要看 prevState，是因為出錯的那次 commit 往往也剛好換了 resetKey。
+  componentDidUpdate(
+    prevProps: ErrorBoundaryProps,
+    prevState: ErrorBoundaryState,
+  ) {
+    if (prevState.hasError && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false, error: null });
+    }
   }
 
   handleReload = () => {

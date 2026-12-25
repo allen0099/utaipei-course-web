@@ -27,7 +27,7 @@ import {
   resolveCourses,
   useCourseCatalog,
 } from "@/hooks/useCourseCatalog.ts";
-import { useFetchJson } from "@/hooks/useFetchJson.ts";
+import { NotFoundError, useFetchJson } from "@/hooks/useFetchJson.ts";
 import { useCourseAddGate } from "@/hooks/useCourseAddGate.ts";
 import { isOtherClassCourse } from "@/utils/course-class.ts";
 import { FetchError } from "@/components/fetch-error.tsx";
@@ -107,7 +107,12 @@ export const ClassSearchPage = () => {
   // 統一格式前的班級檔存的是整包 courses 而非 courseCodes。爬蟲每次只回填一個
   // 舊學年期，所以還沒輪到的學年期會一直是舊格式；當成「尚未收錄」處理，才不會
   // 顯示成「這個班級沒有課」。
-  const isLegacySchedule = !!schedule && !Array.isArray(schedule.courseCodes);
+  const loadError =
+    scheduleError ||
+    coursesError ||
+    (schedule && !Array.isArray(schedule.courseCodes)
+      ? new NotFoundError("pre-unification format")
+      : null);
 
   const { courses: classCourses, missing } = useMemo(
     () => resolveCourses(catalog, schedule?.courseCodes),
@@ -160,8 +165,7 @@ export const ClassSearchPage = () => {
   // so without this an uncrawled semester reports "載入失敗" down here as well
   // as the 「尚未收錄」 notice above, before the user has chosen anything.
   const loading = !!classCode && (scheduleLoading || coursesLoading);
-  const failed =
-    !!classCode && (scheduleError || coursesError || isLegacySchedule);
+  const failed = !!classCode && !indexError && !!loadError;
 
   return (
     <DefaultLayout>
@@ -211,7 +215,8 @@ export const ClassSearchPage = () => {
             className="mt-4"
             // 舊學年期是逐次回填的，尚未輪到的學年期沒有 classes.json，
             // 這跟「載入失敗」是兩回事，訊息要講清楚。
-            message={t(
+            error={indexError}
+            missingMessage={t(
               "這個學年期尚未收錄班級課表，請改選其他學年期。",
               "Class schedules are not available for this semester yet. Try another one.",
             )}
@@ -219,21 +224,15 @@ export const ClassSearchPage = () => {
           />
         )}
         <Separator className="my-6 max-w-5xl w-full" />
-        <div className="w-full max-w-5xl">
+        <div className="flex w-full max-w-5xl flex-col">
           {loading && <LoadingState label={t("班級課表", "Class Schedules")} />}
           {failed && (
             <FetchError
-              message={
-                isLegacySchedule
-                  ? t(
-                      "這個學年期的班級課表尚未更新為新格式，請改選其他學年期。",
-                      "Class schedules for this semester have not been converted to the current format yet. Try another one.",
-                    )
-                  : t(
-                      "班級課表載入失敗。",
-                      "Failed to load the class schedule.",
-                    )
-              }
+              error={loadError}
+              missingMessage={t(
+                "這個學年期尚未收錄這個班級的課表，請改選其他班級或學年期。",
+                "This class's schedule is not available for this semester yet. Try another class or semester.",
+              )}
               onRetry={() => {
                 refetchSchedule();
                 refetchCourses();
@@ -242,16 +241,29 @@ export const ClassSearchPage = () => {
           )}
           {!loading && !failed && schedule ? (
             classCourses.length === 0 ? (
-              <EmptyState
-                description={t(
-                  "該班級在此學年期沒有排課紀錄，可以換一個學年期再試。",
-                  "No courses on record for this class in this semester. Try another one.",
-                )}
-                title={t(
-                  `${schedule.name} 查無課程`,
-                  `No courses found for ${schedule.name}`,
-                )}
-              />
+              missing > 0 ? (
+                <EmptyState
+                  description={t(
+                    `${schedule.name} 有 ${missing} 門課，但這個學年期還沒有完整的課程資料。`,
+                    `${schedule.name} has ${missing} course(s), but there is no full course data for this semester yet.`,
+                  )}
+                  title={t(
+                    "課程內容暫時無法顯示",
+                    "Course details are not available yet",
+                  )}
+                />
+              ) : (
+                <EmptyState
+                  description={t(
+                    "該班級在此學年期沒有排課紀錄，可以換一個學年期再試。",
+                    "No courses on record for this class in this semester. Try another one.",
+                  )}
+                  title={t(
+                    `${schedule.name} 查無課程`,
+                    `No courses found for ${schedule.name}`,
+                  )}
+                />
+              )
             ) : (
               <>
                 {/* scheduleTitle 已含學年期，不再另外重複一行「學期：」 */}
@@ -284,9 +296,10 @@ export const ClassSearchPage = () => {
                   }
                   yms={yms}
                 />
+                {/* 手機上排在週課表後面：先看得到整週的課，再往下捲課程卡片。 */}
                 <SelectableCourseTable
                   canAdd={canAdd}
-                  className="mt-4"
+                  className="mt-4 max-md:order-1"
                   columns={columns}
                   courses={classCourses}
                   yms={yms}
@@ -300,7 +313,8 @@ export const ClassSearchPage = () => {
             )
           ) : (
             !loading &&
-            !failed && (
+            !failed &&
+            !indexError && (
               <EmptyState
                 description={t(
                   "依序選擇學年期、學院、系所與班級，就會顯示該班整學期的課表。",

@@ -1,8 +1,18 @@
 import { useMemo } from "react";
 
-import { Course, CourseIndex, PartialCourse } from "@/interfaces/globals.ts";
+import {
+  Course,
+  CourseIndex,
+  LocationEntry,
+  PartialCourse,
+  TeacherUnit,
+} from "@/interfaces/globals.ts";
 import { siteConfig } from "@/config/site.ts";
-import { useFetchJson, UseFetchJsonResult } from "@/hooks/useFetchJson.ts";
+import {
+  NotFoundError,
+  useFetchJson,
+  UseFetchJsonResult,
+} from "@/hooks/useFetchJson.ts";
 
 const dataUrl = (yms: string, file: string): string | null => {
   if (!yms) return null;
@@ -48,7 +58,7 @@ export const useCourseIndex = <T>(
     ...result,
     data: isLegacy ? undefined : result.data,
     error: isLegacy
-      ? new Error(`${file} is in the pre-unification format`)
+      ? new NotFoundError(`${file} is in the pre-unification format`)
       : result.error,
   };
 };
@@ -74,6 +84,56 @@ export const buildCatalog = (
   courses?.forEach((course) => byCode.set(course.code, course));
 
   return { byCode };
+};
+
+export interface CatalogForCodes {
+  catalog: CourseCatalog;
+  loading: boolean;
+  /** 有 error 時 catalog 可能缺課，查不到的代碼不能當成「沒有這門課」。 */
+  error: Error | null;
+  refetch: () => void;
+}
+
+/**
+ * 手上只有一串代碼（分享連結、存下來的課表）時的查表。
+ *
+ * 通識等兩百多門課只存在於索引檔的 extraCourses，所以 courses.json 查不到時要
+ * 再查那兩份；全部查得到就不必多下載。
+ */
+export const useCatalogForCodes = (
+  yms: string,
+  codes: string[],
+): CatalogForCodes => {
+  const courses = useCourseCatalog(yms);
+  const needsExtras = useMemo(() => {
+    if (!courses.data) return false;
+
+    const known = new Set(courses.data.map((course) => course.code));
+
+    return codes.some((code) => !known.has(code));
+  }, [courses.data, codes]);
+  const extrasYms = needsExtras ? yms : "";
+  const teachers = useCourseIndex<TeacherUnit>(extrasYms, "teachers.json");
+  const locations = useCourseIndex<LocationEntry>(extrasYms, "locations.json");
+
+  const catalog = useMemo(
+    () =>
+      buildCatalog(
+        courses.data,
+        teachers.data?.extraCourses,
+        locations.data?.extraCourses,
+      ),
+    [courses.data, teachers.data, locations.data],
+  );
+  const sources = [courses, teachers, locations];
+
+  return {
+    catalog,
+    loading: sources.some((source) => source.loading),
+    error: sources.find((source) => source.error)?.error ?? null,
+    refetch: () =>
+      sources.forEach((source) => source.error && source.refetch()),
+  };
 };
 
 export interface ResolvedCourses {

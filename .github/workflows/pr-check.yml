@@ -7,14 +7,7 @@ on:
   pull_request:
     branches:
       - master
-    paths:
-      - 'src/**'
-      - 'public/**'
-      - 'index.html'
-      - '*.js'
-      - '*.ts'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
+    # 不設 paths：workflow、scripts、tsconfig 的改動一樣會弄壞建置，漏列就等於沒檢查。
 
 jobs:
   build:
@@ -31,6 +24,14 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install
+
+      # 不用 pnpm lint：那支帶 --fix，會在 CI 裡默默修掉問題而顯示通過。
+      # 規則大多是 warn，不加 --max-warnings 0 就永遠不會失敗。
+      - name: Lint
+        run: pnpm exec eslint . --max-warnings 0
+
+      - name: Test
+        run: pnpm test
 
       - name: Build site
         run: pnpm build

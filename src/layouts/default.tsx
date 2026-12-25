@@ -32,9 +32,11 @@ export default function DefaultLayout({
       <CommandPalette />
       <DisclaimerModal />
       <Navbar />
-      {/* Navbar 是 sticky（本身佔版面），不需要再留一段 padding 去避開它。 */}
+      {/* Navbar 是 sticky（本身佔版面），不需要再留一段 padding 去避開它。
+          min-h 讓頁尾一開始就在第一個畫面之外：各頁的內容都是資料到了才長出來，
+          頁尾若先出現在畫面裡，載入時就會整塊被推走。4rem 是 navbar 的高度。 */}
       <main
-        className={`container mx-auto px-6 flex-grow ${wide ? "max-w-[96rem]" : "max-w-7xl"}`}
+        className={`container mx-auto min-h-[calc(100svh-4rem)] px-6 flex-grow ${wide ? "max-w-[96rem]" : "max-w-7xl"}`}
         id="main-content"
         // 讓 skip link 跳過來之後，下一個 Tab 從內容開始而不是回到頁首。
         tabIndex={-1}

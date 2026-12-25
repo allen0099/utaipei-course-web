@@ -9,6 +9,11 @@ import { LocationEntry, TeacherUnit } from "@/interfaces/globals.ts";
 import { useCourseCatalog, useCourseIndex } from "@/hooks/useCourseCatalog.ts";
 import { useYms } from "@/hooks/useYms.ts";
 import { useLanguage } from "@/i18n/language.tsx";
+import {
+  buildSearchText,
+  matchesKeyword,
+  parseKeyword,
+} from "@/utils/keyword.ts";
 
 /** Navbar 的搜尋按鈕用這個事件打開面板；兩者不在同一棵子樹裡。 */
 export const OPEN_PALETTE_EVENT = "utc:open-palette";
@@ -19,8 +24,8 @@ interface PaletteItem {
   id: string;
   group: string;
   label: string;
-  /** 另一種語言的標籤：頁面兩種語言都搜得到，不管介面現在是哪一種。 */
-  altLabel?: string;
+  /** 見 buildSearchText；資料載入時算好，不在每次按鍵時算。 */
+  searchText: string;
   hint?: string;
   href: string;
 }
@@ -85,7 +90,8 @@ export const CommandPalette = () => {
         id: `page-${item.href}`,
         group: t("頁面", "Pages"),
         label: t(item.label, item.labelEn),
-        altLabel: t(item.labelEn, item.label),
+        // 兩種語言都搜得到，不管介面現在是哪一種。
+        searchText: buildSearchText(item.label, item.labelEn),
         href: item.href,
       })),
     [t],
@@ -104,6 +110,7 @@ export const CommandPalette = () => {
           id: `teacher-${teacher.code}`,
           group: t("教師", "Instructors"),
           label: teacher.name,
+          searchText: buildSearchText(teacher.name),
           hint: unit.name,
           href: `/schedules/teacher?${new URLSearchParams({
             yms,
@@ -123,6 +130,7 @@ export const CommandPalette = () => {
         id: `location-${location.code}`,
         group: t("地點", "Locations"),
         label: location.name,
+        searchText: buildSearchText(location.name),
         href: `/schedules/location?${new URLSearchParams({
           yms,
           location: location.code,
@@ -131,47 +139,47 @@ export const CommandPalette = () => {
     [locationIndex, yms, t],
   );
 
-  const results = useMemo(() => {
-    const keyword = query.trim().toLowerCase();
-
-    if (!keyword) return pages;
-
-    const match = (items: PaletteItem[]) =>
-      items
-        .filter(
-          (item) =>
-            item.label.toLowerCase().includes(keyword) ||
-            item.altLabel?.toLowerCase().includes(keyword),
-        )
-        .slice(0, PER_GROUP_LIMIT);
-
-    const matchedCourses = (courses ?? [])
-      .filter(
-        (course) =>
-          course.name.toLowerCase().includes(keyword) ||
-          course.code.toLowerCase().includes(keyword) ||
-          course.nameEn?.toLowerCase().includes(keyword),
-      )
-      .slice(0, PER_GROUP_LIMIT)
-      .map<PaletteItem>((course) => ({
+  const courseItems = useMemo<PaletteItem[]>(
+    () =>
+      (courses ?? []).map((course) => ({
         id: `course-${course.code}`,
         group: t("課程", "Courses"),
         // 課程名稱是資料；學校有給英文名時英文介面優先用它。
         label: (language === "en" && course.nameEn) || course.name,
+        // 不含班級與教室：每組只列前幾筆，「教育」會先被教育系的班級塞滿。
+        searchText: buildSearchText(
+          course.name,
+          course.nameEn,
+          course.code,
+          course.teacher,
+        ),
         hint: [course.code, course.teacher, course.class]
           .filter(Boolean)
           .join(" · "),
         href: `/search?${new URLSearchParams({ yms, q: course.code }).toString()}`,
-      }));
+      })),
+    [courses, yms, language, t],
+  );
+
+  const results = useMemo(() => {
+    const terms = parseKeyword(query);
+
+    if (terms.length === 0) return pages;
+
+    const match = (items: PaletteItem[]) =>
+      items
+        .filter((item) => matchesKeyword(item.searchText, terms))
+        .slice(0, PER_GROUP_LIMIT);
 
     return [
       ...match(pages),
       ...match(teachers),
       ...match(locations),
-      ...matchedCourses,
+      ...match(courseItems),
       // 永遠留一條退路：上面每組只列前幾筆，完整結果在課程查詢。
       {
         id: "search-all",
+        searchText: "",
         group: t("課程", "Courses"),
         label: t(
           `在課程查詢搜尋「${query.trim()}」`,
@@ -180,7 +188,7 @@ export const CommandPalette = () => {
         href: `/search?${new URLSearchParams({ q: query.trim() }).toString()}`,
       },
     ];
-  }, [query, pages, teachers, locations, courses, yms, language, t]);
+  }, [query, pages, teachers, locations, courseItems, t]);
 
   const close = () => {
     setIsOpen(false);

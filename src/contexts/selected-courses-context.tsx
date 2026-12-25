@@ -5,6 +5,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
@@ -112,8 +113,32 @@ export const SelectedCoursesProvider = ({
   // into one render.
   const scheduleYms = Object.keys(selectedMap).length === 0 ? null : storedYms;
 
-  // Persist to localStorage on every change, keeping other tabs/pages consistent.
+  // 別的分頁改了課表就跟著重讀。少了這個，每個分頁都拿自己那份舊的整份寫回，
+  // 後寫的會把先寫的蓋掉。
+  const syncedMap = useRef(selectedMap);
+
   useEffect(() => {
+    const onStorage = ({ key }: StorageEvent) => {
+      // key 是 null 代表整個 localStorage 被清空。
+      if (key !== null && key !== STORAGE_KEY && key !== YMS_STORAGE_KEY) {
+        return;
+      }
+
+      syncedMap.current = loadSelectedCourses();
+      setSelectedMap(syncedMap.current);
+      setStoredYms(loadScheduleYms());
+    };
+
+    window.addEventListener("storage", onStorage);
+
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
+  // Persist to localStorage on every change. 剛從 localStorage 讀出來的那份不必
+  // 寫回去：另一個分頁可能已經又改了，寫回去反而蓋掉它。
+  useEffect(() => {
+    if (selectedMap === syncedMap.current) return;
+
     saveSelectedCourses(selectedMap);
   }, [selectedMap]);
 

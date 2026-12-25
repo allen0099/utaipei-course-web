@@ -27,7 +27,11 @@ import {
 } from "@/interfaces/globals";
 import { siteConfig } from "@/config/site.ts";
 import { useIsMobileViewport } from "@/hooks/useIsMobileViewport.ts";
-import { downloadICSFile, resolveTermRange } from "@/utils/ics-generator";
+import {
+  campusMappingOf,
+  downloadICSFile,
+  resolveTermRange,
+} from "@/utils/ics-generator";
 import { generateScheduleImageBlob } from "@/utils/image-generator";
 import { Notice } from "@/components/states.tsx";
 import ImagePreviewModal from "@/components/image-preview-modal";
@@ -352,9 +356,19 @@ export const WeeklySchedule: FC<WeeklyScheduleProps> = ({
     () => new Set(conflictCourseCodes),
     [conflictCourseCodes],
   );
-  const [currentCampus, setCurrentCampus] = useState<"main" | "secondary">(
-    selectedCampus,
+  const [pickedCampus, setPickedCampus] = useState<"main" | "secondary" | null>(
+    null,
   );
+  // 使用者沒動過開關時，課都在同一個校區就直接用那個校區的節次表。
+  const courseCampuses = new Set(
+    courses.flatMap(
+      (course) =>
+        campusMappingOf(course, campusTimeMappings, null)?.campus ?? [],
+    ),
+  );
+  const currentCampus =
+    pickedCampus ??
+    (courseCampuses.size === 1 ? [...courseCampuses][0] : selectedCampus);
   const [hoveredCourseCode, setHoveredCourseCode] = useState<string | null>(
     null,
   );
@@ -396,6 +410,10 @@ export const WeeklySchedule: FC<WeeklyScheduleProps> = ({
     );
   }, [campusTimeMappings, currentCampus]);
 
+  // 每門課照自己的校區看節次表，開關只決定左側時間欄與看不出校區的課。
+  const mappingOf = (course: WeeklyScheduleCourse) =>
+    campusMappingOf(course, campusTimeMappings, currentMapping);
+
   // Handle ICS file download
   const handleICSDownload = async () => {
     // 學期起訖來自行事曆。抓不到（舊學年期沒有結構化行事曆、離線、尚未公布）
@@ -418,7 +436,7 @@ export const WeeklySchedule: FC<WeeklyScheduleProps> = ({
       }
     }
 
-    downloadICSFile(courses, currentMapping, scheduleTitle, term);
+    downloadICSFile(courses, mappingOf, scheduleTitle, term, yms);
   };
 
   // 匯出圖片要畫的就是這個節點。用 ref 而不是全域 id：一頁出現兩張課表時
@@ -460,7 +478,7 @@ export const WeeklySchedule: FC<WeeklyScheduleProps> = ({
   const handleCampusChange = (isSelected: boolean) => {
     const newCampus = isSelected ? "secondary" : "main";
 
-    setCurrentCampus(newCampus);
+    setPickedCampus(newCampus);
     onCampusChange?.(newCampus);
   };
 
@@ -561,6 +579,18 @@ export const WeeklySchedule: FC<WeeklyScheduleProps> = ({
     return currentMapping.periods;
   };
 
+  /** 「18:30–21:05」；節次表裡查不到就是空字串。 */
+  const clockTime = (
+    course: WeeklyScheduleCourse,
+    { periods }: CampusTimeMapping,
+  ): string => {
+    const endPeriod = course.period + (course.duration || 1) - 1;
+    const start = periods.find((p) => p.period === course.period);
+    const end = periods.find((p) => p.period === endPeriod);
+
+    return start && end ? `${start.startTime}–${end.endTime}` : "";
+  };
+
   const renderTimeSlot = (day: number, period: number) => {
     const coursesInSlot = getCoursesForSlot(day, period);
     const isEmpty = coursesInSlot.length === 0;
@@ -605,6 +635,7 @@ export const WeeklySchedule: FC<WeeklyScheduleProps> = ({
               const isDimmed =
                 hoveredCourseCode && hoveredCourseCode !== course.code;
               const isConflicting = conflictCourseCodeSet.has(course.code);
+              const ownTime = clockTime(course, mappingOf(course));
 
               return (
                 <button
@@ -647,6 +678,11 @@ export const WeeklySchedule: FC<WeeklyScheduleProps> = ({
                   <div className="text-xs opacity-70">
                     {course.classroom ?? course.class}
                   </div>
+                  {/* 左側時間欄只能是一個校區的；這門課對不上時在格子裡寫明。 */}
+                  {!settings.hideTimeLabel &&
+                    ownTime !== clockTime(course, currentMapping) && (
+                      <div className="text-xs font-medium">{ownTime}</div>
+                    )}
                 </button>
               );
             })}
@@ -751,10 +787,10 @@ export const WeeklySchedule: FC<WeeklyScheduleProps> = ({
   const getCourseTimeLabel = (course: WeeklyScheduleCourse): string => {
     const duration = course.duration || 1;
     const endPeriod = course.period + duration - 1;
-    const startInfo = currentMapping.periods.find(
-      (p) => p.period === course.period,
-    );
-    const endInfo = currentMapping.periods.find((p) => p.period === endPeriod);
+    const mapping = mappingOf(course);
+    const startInfo = mapping.periods.find((p) => p.period === course.period);
+    const endInfo = mapping.periods.find((p) => p.period === endPeriod);
+    const time = clockTime(course, mapping);
 
     const startLabel = periodLabel(
       startInfo?.label ?? `第 ${course.period} 節`,
@@ -764,11 +800,9 @@ export const WeeklySchedule: FC<WeeklyScheduleProps> = ({
     const periodText =
       duration > 1 ? `${startLabel} ${t("～", "–")} ${endLabel}` : startLabel;
 
-    if (settings.hideTimeLabel || !startInfo || !endInfo) {
-      return periodText;
-    }
-
-    return `${periodText} · ${startInfo.startTime}–${endInfo.endTime}`;
+    return settings.hideTimeLabel || !time
+      ? periodText
+      : `${periodText} · ${time}`;
   };
 
   const renderMobileSchedule = () => {
@@ -785,18 +819,19 @@ export const WeeklySchedule: FC<WeeklyScheduleProps> = ({
 
     return (
       <div className="flex flex-col gap-4">
-        {/* Day selector */}
-        <div className="flex gap-2 overflow-x-auto pb-1">
+        {/* Day selector：平分寬度而不是橫向捲動，最後一天才不會被切在畫面外。 */}
+        <div className="flex gap-1">
           {visibleDayIndices.map((dayIndex, i) => {
             const isActive = dayIndex === activeDay;
 
             return (
               <button
                 key={dayIndex}
+                aria-pressed={isActive}
                 className={clsx(
-                  "shrink-0 rounded-full px-4 py-1.5 text-sm font-medium transition-colors",
+                  "min-w-0 flex-1 rounded-full py-2 text-center text-sm font-medium transition-colors",
                   isActive
-                    ? "bg-accent text-white shadow"
+                    ? "bg-accent text-accent-foreground shadow"
                     : "bg-surface-secondary text-foreground hover:bg-surface-tertiary",
                 )}
                 type="button"
@@ -984,20 +1019,20 @@ export const WeeklySchedule: FC<WeeklyScheduleProps> = ({
     // mt-5 was repeated at all three call sites; it belongs to the component.
     <Card className={clsx("mt-5 w-full max-w-7xl", className)}>
       <Card.Header className="flex flex-col space-y-4">
-        <div className="relative flex-row items-center w-full">
+        {/* 標題長度不固定（英文、最多 40 字的分享標題），所以跟工具列一起排版，
+            放不下就換行；絕對定位置中會壓在工具列上。 */}
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
           <h3
             className={sectionTitle({
               size: "md",
-              // Only absolutely position it once it can actually be centred;
-              // between md and lg it used to sit at left:auto over the toolbar.
-              class: "static lg:absolute lg:left-1/2 lg:-translate-x-1/2",
+              class: "min-w-0 break-words",
             })}
           >
             {scheduleTitle}
           </h3>
 
           <div
-            className="flex flex-wrap items-center justify-end gap-2 pt-2 md:pt-0"
+            className="ml-auto flex flex-wrap items-center justify-end gap-2"
             id="calendar-toolbox"
           >
             {/* Both campus names are spelled out either side of the switch.
@@ -1052,43 +1087,42 @@ export const WeeklySchedule: FC<WeeklyScheduleProps> = ({
                 download icon, so they were not even distinguishable from each
                 other. Icons now differ by what they produce (calendar / photo)
                 and carry a visible label on mobile, where there is no hover to
-                fall back on. */}
-            <div className="flex items-center space-x-2">
+                fall back on.
+
+                Button 直接當 Tooltip 的觸發元素，不包 Tooltip.Trigger：那會多
+                一層 role="button" 的 div，鍵盤每顆按鈕要按兩次 Tab。 */}
+            <div className="flex flex-wrap items-center justify-end gap-2">
               <Tooltip>
-                <Tooltip.Trigger>
-                  <Button
-                    aria-label={t(
-                      "下載 ICS 行事曆檔案",
-                      "Download .ics calendar file",
-                    )}
-                    className="shadow-lg"
-                    isIconOnly={!isMobileViewport}
-                    size="sm"
-                    variant="primary"
-                    onPress={handleICSDownload}
-                  >
-                    <CalendarDaysIcon width="20" />
-                    {isMobileViewport && <span>{t("行事曆", "Calendar")}</span>}
-                  </Button>
-                </Tooltip.Trigger>
+                <Button
+                  aria-label={t(
+                    "下載 ICS 行事曆檔案",
+                    "Download .ics calendar file",
+                  )}
+                  className="shadow-lg"
+                  isIconOnly={!isMobileViewport}
+                  size="sm"
+                  variant="primary"
+                  onPress={handleICSDownload}
+                >
+                  <CalendarDaysIcon width="20" />
+                  {isMobileViewport && <span>{t("行事曆", "Calendar")}</span>}
+                </Button>
                 <Tooltip.Content>
                   {t("下載 ICS 檔案", "Download .ics")}
                 </Tooltip.Content>
               </Tooltip>
               <Tooltip>
-                <Tooltip.Trigger>
-                  <Button
-                    aria-label={t("將課表另存為圖片", "Save schedule as image")}
-                    className="shadow-lg"
-                    isIconOnly={!isMobileViewport}
-                    size="sm"
-                    variant="secondary"
-                    onPress={handleImageDownload}
-                  >
-                    <PhotoIcon width="20" />
-                    {isMobileViewport && <span>{t("圖片", "Image")}</span>}
-                  </Button>
-                </Tooltip.Trigger>
+                <Button
+                  aria-label={t("將課表另存為圖片", "Save schedule as image")}
+                  className="shadow-lg"
+                  isIconOnly={!isMobileViewport}
+                  size="sm"
+                  variant="secondary"
+                  onPress={handleImageDownload}
+                >
+                  <PhotoIcon width="20" />
+                  {isMobileViewport && <span>{t("圖片", "Image")}</span>}
+                </Button>
                 <Tooltip.Content>
                   {t("另存圖片", "Save as image")}
                 </Tooltip.Content>
@@ -1099,20 +1133,15 @@ export const WeeklySchedule: FC<WeeklyScheduleProps> = ({
                     Dropdown's context), so it's used directly — wrapping it in
                     Dropdown.Trigger would render a <button> inside a <button>. */}
                 <Tooltip>
-                  <Tooltip.Trigger>
-                    <Button
-                      aria-label={t(
-                        "課表顯示設定",
-                        "Schedule display settings",
-                      )}
-                      isIconOnly={!isMobileViewport}
-                      size="sm"
-                      variant="secondary"
-                    >
-                      <Cog6ToothIcon width="20" />
-                      {isMobileViewport && <span>{t("設定", "Settings")}</span>}
-                    </Button>
-                  </Tooltip.Trigger>
+                  <Button
+                    aria-label={t("課表顯示設定", "Schedule display settings")}
+                    isIconOnly={!isMobileViewport}
+                    size="sm"
+                    variant="secondary"
+                  >
+                    <Cog6ToothIcon width="20" />
+                    {isMobileViewport && <span>{t("設定", "Settings")}</span>}
+                  </Button>
                   <Tooltip.Content>{t("設定", "Settings")}</Tooltip.Content>
                 </Tooltip>
                 <Dropdown.Popover>

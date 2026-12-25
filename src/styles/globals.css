@@ -22,7 +22,11 @@
             primary button labels. 0.54 gives 5.57:1 on white and 4.67:1 on
             the grey footer surface, where the footer's accent link sits.
   --danger  3.57:1, and it is what marks 必修 — required vs elective is
-            information, not decoration.
+            information, not decoration. 0.54 also passes on the pink ground
+            of a danger notice (4.57:1).
+  --warning 2.04:1, used as *text* for 限女／限男, course notes and warning
+            notices. 0.53 gives 5.4:1 on white and 4.7:1 on the notice's own
+            tint.
   --muted   4.05:1 on the grey footer surface (it passes on white), used for
             the footer links.
 
@@ -30,8 +34,24 @@
 */
 :root:not(.dark) {
   --accent: oklch(0.54 0.2223 41.12);
-  --danger: oklch(0.58 0.2328 25.74);
+  --danger: oklch(0.54 0.2328 25.74);
+  --warning: oklch(0.53 0.12 72.33);
   --muted: oklch(0.5 0.0138 285.94);
+}
+
+/*
+  深色主題的對比修正，方向相反：同一個顏色在深色底上要當文字，又要當按鈕的底色。
+
+  --danger  必修在卡片上只有 3.97:1，調亮後 5.6:1。
+  --accent  當文字本來就夠，但白字壓在橘底上只有 3.5:1。橘色調暗會換成連結不夠
+            亮，所以改的是壓在上面的字：深色字是 5.4:1，滑過時（底色會混入 10% 的
+            字色）也還有 4.5:1 以上。--danger 的按鈕同理。
+*/
+.dark {
+  --accent: oklch(0.67 0.2223 41.12);
+  --accent-foreground: var(--eclipse);
+  --danger: oklch(0.68 0.1967 24.63);
+  --danger-foreground: var(--eclipse);
 }
 
 /*
@@ -52,6 +72,16 @@
 }
 
 /*
+  未勾選的核取方塊。HeroUI 只給它一圈 4% 黑（深色主題是 14% 白）的陰影，在白底
+  的表格上幾乎看不見，使用者會以為旁邊的星號才是加課。--muted 在兩種主題都遠高於
+  WCAG 1.4.11 要求的 3:1。
+*/
+.checkbox:not([data-selected="true"], [data-indeterminate="true"])
+  .checkbox__control {
+  border: 1px solid var(--muted);
+}
+
+/*
   Touch targets.
 
   The checkbox that adds a course to 我的課表 — the single most-used control
@@ -62,14 +92,27 @@
   design stays as it is and no layout reflows. Scoped to coarse pointers so a
   mouse keeps its exact hit areas — with table rows ~40px apart, 44px targets
   would otherwise overlap between adjacent rows for no benefit.
+
+  `.touch-target` 是給自己寫的小按鈕用的（結果列上的收藏星號）。並排的目標中心
+  要相距 44px 以上，否則後面那個的觸控區會被前面的蓋掉一部分。
 */
 @media (pointer: coarse) {
   @layer base {
-    :where(.checkbox__content, .switch__content, [role="switch"]) {
+    :where(
+      .checkbox__content,
+      .switch__content,
+      [role="switch"],
+      .touch-target
+    ) {
       position: relative;
     }
 
-    :where(.checkbox__content, .switch__content, [role="switch"])::after {
+    :where(
+      .checkbox__content,
+      .switch__content,
+      [role="switch"],
+      .touch-target
+    )::after {
       content: "";
       position: absolute;
       top: 50%;
