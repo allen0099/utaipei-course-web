@@ -1,8 +1,11 @@
 import { PartialCourse } from "@/interfaces/globals.ts";
 
-/** 學校沒有停開的欄位，是直接寫在課名後面：「微積分 (停開)」。 */
+/**
+ * 學校沒有停開的欄位，是直接寫在課名後面：「微積分 (停開)」，通識則寫成
+ * 「臺灣壯遊 (未開課)」。
+ */
 export const isCancelledCourse = (course: { name: string }): boolean =>
-  course.name.includes("停開");
+  /停開|未開課/.test(course.name);
 
 /**
  * 是否為「他班開課」。
@@ -13,11 +16,14 @@ export const isCancelledCourse = (course: { name: string }): boolean =>
  *
  * classCode 缺值（索引檔 extraCourses 那種只有五欄的殘缺資料）一律當本班，
  * 與標示的行為一致：沒標就不排除。
+ *
+ * 帶英文字母的代碼（XS001702）是校共同科目這類開課單位，沒有自己的班級課表。
+ * 掛在這班的就是這班要修的，例如博士班必修的「博士研究專題與學術素養」。
  */
 export const isOtherClassCourse = (
   course: PartialCourse,
   viewingClassCode?: string,
 ): boolean =>
   !!viewingClassCode &&
-  !!course.classCode &&
+  /^\d+$/.test(course.classCode ?? "") &&
   course.classCode !== viewingClassCode;
