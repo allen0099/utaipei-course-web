@@ -1,7 +1,9 @@
 import {
+  Ref,
   useCallback,
   useDeferredValue,
   useEffect,
+  useImperativeHandle,
   useMemo,
   useRef,
   useState,
@@ -33,7 +35,11 @@ import {
   FILTER_FIELD_CLASS,
   ItemSelector,
 } from "@/components/selectors/itemSelector.tsx";
-import { SchedulePreview, slotKey } from "@/components/schedule-preview.tsx";
+import {
+  SchedulePreview,
+  SchedulePreviewProps,
+  slotKey,
+} from "@/components/schedule-preview.tsx";
 import { convertCourses } from "@/utils/convert-course.ts";
 import { findConflictsAgainstSchedule } from "@/utils/schedule-conflict.ts";
 import { useSelectedCourses } from "@/contexts/selected-courses-context.tsx";
@@ -131,6 +137,35 @@ const noop = () => {};
 // 與 Tailwind 的 xl 同寬：夠放下「結果表格 + 迷你課表」兩欄的最小寬度。
 const SIDE_BY_SIDE_QUERY = "(min-width: 1280px)";
 
+type PreviewCourse = (course: PartialCourse | null) => void;
+
+/**
+ * 迷你課表，加上「正在預覽哪一筆結果」這個狀態。
+ *
+ * 狀態放在這裡而不是 SearchPage：滑鼠每移過一列就會改變一次，放在上面會連整頁
+ * 的選單與幾百列結果一起重繪。結果表格透過 ref 通知這裡。
+ */
+const HoverPreview = ({
+  ref,
+  slotsByCode,
+  ...props
+}: SchedulePreviewProps & {
+  ref: Ref<PreviewCourse>;
+  slotsByCode: Map<string, ReturnType<typeof convertCourses>>;
+}) => {
+  const [course, setCourse] = useState<PartialCourse | null>(null);
+
+  useImperativeHandle(ref, () => setCourse, []);
+
+  return (
+    <SchedulePreview
+      {...props}
+      preview={course ? (slotsByCode.get(course.code) ?? []) : undefined}
+      previewName={course?.name}
+    />
+  );
+};
+
 export const SearchPage = () => {
   const t = useT();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -180,10 +215,7 @@ export const SearchPage = () => {
       ? (value as SortKey)
       : "";
   });
-  // 迷你課表上正在預覽的那一筆結果。
-  const [previewCourse, setPreviewCourse] = useState<PartialCourse | null>(
-    null,
-  );
+  const previewRef = useRef<PreviewCourse>(null);
   // 手機上展開了哪一張結果卡片的時段預覽。觸控沒有 hover，所以桌機「滑過就
   // 預覽」在手機上改成卡片裡的一顆按鈕；一次只開一張，列表才不會被撐得很長。
   const [expandedCode, setExpandedCode] = useState<string | null>(null);
@@ -538,13 +570,11 @@ export const SearchPage = () => {
     (freeOnly ? 1 : 0);
 
   const schedulePreview = (
-    <SchedulePreview
-      preview={
-        previewCourse ? (slotsByCode.get(previewCourse.code) ?? []) : undefined
-      }
-      previewName={previewCourse?.name}
+    <HoverPreview
+      ref={previewRef}
       scheduled={scheduledSlots}
       selectedSlots={slots}
+      slotsByCode={slotsByCode}
       wished={wishedSlots}
       onClearSlots={() => setSlots(new Set())}
       onToggleSlot={toggleSlot}
@@ -682,7 +712,7 @@ export const SearchPage = () => {
           columns={columns}
           courses={displayedCourses}
           yms={yms}
-          onRowHover={setPreviewCourse}
+          onRowHover={(course) => previewRef.current?.(course)}
         />
         {remaining > 0 && (
           <div className="mt-4 flex flex-col items-center gap-1">
