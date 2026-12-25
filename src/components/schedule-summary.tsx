@@ -31,16 +31,17 @@ const Stat = ({
 /**
  * 我的課表的學分／時數／每日節數總覽。
  *
- * 分享連結匯入的課只有五個欄位、沒有學分，所以加總時把「缺學分資料」的門數
+ * 通識與舊分享連結匯入的課只有五個欄位、沒有學分與時數，所以加總時把缺資料的門數
  * 另外講出來 —— 靜靜當成 0 會讓總學分看起來比實際少，而使用者是拿這個數字去
  * 對學分上下限的。
  */
 export const ScheduleSummary = ({ courses, slots }: ScheduleSummaryProps) => {
   const t = useT();
-  const { credits, hours, missingCredits } = useMemo(() => {
+  const { credits, hours, missingCredits, missingHours } = useMemo(() => {
     let credits = 0;
     let hours = 0;
     let missingCredits = 0;
+    let missingHours = 0;
 
     courses.forEach((course) => {
       const credit = Number.parseFloat(course.credits ?? "");
@@ -53,10 +54,14 @@ export const ScheduleSummary = ({ courses, slots }: ScheduleSummaryProps) => {
 
       const hour = Number.parseFloat(course.hours ?? "");
 
-      if (Number.isFinite(hour)) hours += hour;
+      if (Number.isFinite(hour)) {
+        hours += hour;
+      } else {
+        missingHours += 1;
+      }
     });
 
-    return { credits, hours, missingCredits };
+    return { credits, hours, missingCredits, missingHours };
   }, [courses]);
 
   // 每天佔用幾節。衝堂的兩門課疊在同一節只算一次，所以用 Set 而不是加總。
@@ -97,6 +102,14 @@ export const ScheduleSummary = ({ courses, slots }: ScheduleSummaryProps) => {
           value={formatNumber(credits)}
         />
         <Stat
+          hint={
+            missingHours > 0
+              ? t(
+                  `${missingHours} 門無時數資料`,
+                  `${missingHours} without hours data`,
+                )
+              : undefined
+          }
           label={t("每週時數", "Hours per week")}
           value={formatNumber(hours)}
         />
