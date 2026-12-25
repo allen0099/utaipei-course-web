@@ -224,7 +224,7 @@ export const ClassSearchPage = () => {
           />
         )}
         <Separator className="my-6 max-w-5xl w-full" />
-        <div className="w-full max-w-5xl">
+        <div className="flex w-full max-w-5xl flex-col">
           {loading && <LoadingState label={t("班級課表", "Class Schedules")} />}
           {failed && (
             <FetchError
@@ -296,9 +296,10 @@ export const ClassSearchPage = () => {
                   }
                   yms={yms}
                 />
+                {/* 手機上排在週課表後面：先看得到整週的課，再往下捲課程卡片。 */}
                 <SelectableCourseTable
                   canAdd={canAdd}
-                  className="mt-4"
+                  className="mt-4 max-md:order-1"
                   columns={columns}
                   courses={classCourses}
                   yms={yms}

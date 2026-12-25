@@ -93,7 +93,7 @@ export const WishlistCard = ({
 
   return (
     <Card className={className}>
-      <Card.Header className="flex flex-wrap items-center justify-between gap-2">
+      <Card.Header className="flex-row flex-wrap items-center justify-between gap-2">
         <div className="flex flex-col">
           <h3 className={cardTitle()}>
             {t(

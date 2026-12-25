@@ -104,7 +104,7 @@ export const MySchedulePage = () => {
             <EmptyState
               action={
                 <Link
-                  className="mt-3 rounded-full bg-accent px-5 py-2 text-sm font-medium text-white no-underline"
+                  className="mt-3 rounded-full bg-accent px-5 py-2 text-sm font-medium text-accent-foreground no-underline"
                   href="/search"
                 >
                   {t("前往課程查詢", "Go to Course Search")}
@@ -151,8 +151,10 @@ export const MySchedulePage = () => {
 
             <ScheduleSummary courses={courses} slots={scheduleCourses} />
 
-            <Card className="w-full">
-              <Card.Header className="flex flex-wrap items-center justify-between gap-2">
+            {/* 手機上週課表排在課程卡片前面：回來這一頁多半是要看「今天上什麼、
+                在哪間教室」，不該先捲過每一門課。 */}
+            <Card className="w-full max-md:order-1">
+              <Card.Header className="flex-row flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-col">
                   <h3 className={cardTitle()}>
                     {t(
@@ -219,7 +221,10 @@ export const MySchedulePage = () => {
               </Card.Content>
             </Card>
 
-            <WishlistCard className="w-full" scheduled={courses} />
+            <WishlistCard
+              className="w-full max-md:order-1"
+              scheduled={courses}
+            />
 
             <WeeklySchedule
               customizableColors

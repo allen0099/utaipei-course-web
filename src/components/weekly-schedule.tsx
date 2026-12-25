@@ -819,18 +819,19 @@ export const WeeklySchedule: FC<WeeklyScheduleProps> = ({
 
     return (
       <div className="flex flex-col gap-4">
-        {/* Day selector */}
-        <div className="flex gap-2 overflow-x-auto pb-1">
+        {/* Day selector：平分寬度而不是橫向捲動，最後一天才不會被切在畫面外。 */}
+        <div className="flex gap-1">
           {visibleDayIndices.map((dayIndex, i) => {
             const isActive = dayIndex === activeDay;
 
             return (
               <button
                 key={dayIndex}
+                aria-pressed={isActive}
                 className={clsx(
-                  "shrink-0 rounded-full px-4 py-1.5 text-sm font-medium transition-colors",
+                  "min-w-0 flex-1 rounded-full py-2 text-center text-sm font-medium transition-colors",
                   isActive
-                    ? "bg-accent text-white shadow"
+                    ? "bg-accent text-accent-foreground shadow"
                     : "bg-surface-secondary text-foreground hover:bg-surface-tertiary",
                 )}
                 type="button"
@@ -1018,20 +1019,20 @@ export const WeeklySchedule: FC<WeeklyScheduleProps> = ({
     // mt-5 was repeated at all three call sites; it belongs to the component.
     <Card className={clsx("mt-5 w-full max-w-7xl", className)}>
       <Card.Header className="flex flex-col space-y-4">
-        <div className="relative flex-row items-center w-full">
+        {/* 標題長度不固定（英文、最多 40 字的分享標題），所以跟工具列一起排版，
+            放不下就換行；絕對定位置中會壓在工具列上。 */}
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
           <h3
             className={sectionTitle({
               size: "md",
-              // Only absolutely position it once it can actually be centred;
-              // between md and lg it used to sit at left:auto over the toolbar.
-              class: "static lg:absolute lg:left-1/2 lg:-translate-x-1/2",
+              class: "min-w-0 break-words",
             })}
           >
             {scheduleTitle}
           </h3>
 
           <div
-            className="flex flex-wrap items-center justify-end gap-2 pt-2 md:pt-0"
+            className="ml-auto flex flex-wrap items-center justify-end gap-2"
             id="calendar-toolbox"
           >
             {/* Both campus names are spelled out either side of the switch.
@@ -1086,43 +1087,42 @@ export const WeeklySchedule: FC<WeeklyScheduleProps> = ({
                 download icon, so they were not even distinguishable from each
                 other. Icons now differ by what they produce (calendar / photo)
                 and carry a visible label on mobile, where there is no hover to
-                fall back on. */}
+                fall back on.
+
+                Button 直接當 Tooltip 的觸發元素，不包 Tooltip.Trigger：那會多
+                一層 role="button" 的 div，鍵盤每顆按鈕要按兩次 Tab。 */}
             <div className="flex items-center space-x-2">
               <Tooltip>
-                <Tooltip.Trigger>
-                  <Button
-                    aria-label={t(
-                      "下載 ICS 行事曆檔案",
-                      "Download .ics calendar file",
-                    )}
-                    className="shadow-lg"
-                    isIconOnly={!isMobileViewport}
-                    size="sm"
-                    variant="primary"
-                    onPress={handleICSDownload}
-                  >
-                    <CalendarDaysIcon width="20" />
-                    {isMobileViewport && <span>{t("行事曆", "Calendar")}</span>}
-                  </Button>
-                </Tooltip.Trigger>
+                <Button
+                  aria-label={t(
+                    "下載 ICS 行事曆檔案",
+                    "Download .ics calendar file",
+                  )}
+                  className="shadow-lg"
+                  isIconOnly={!isMobileViewport}
+                  size="sm"
+                  variant="primary"
+                  onPress={handleICSDownload}
+                >
+                  <CalendarDaysIcon width="20" />
+                  {isMobileViewport && <span>{t("行事曆", "Calendar")}</span>}
+                </Button>
                 <Tooltip.Content>
                   {t("下載 ICS 檔案", "Download .ics")}
                 </Tooltip.Content>
               </Tooltip>
               <Tooltip>
-                <Tooltip.Trigger>
-                  <Button
-                    aria-label={t("將課表另存為圖片", "Save schedule as image")}
-                    className="shadow-lg"
-                    isIconOnly={!isMobileViewport}
-                    size="sm"
-                    variant="secondary"
-                    onPress={handleImageDownload}
-                  >
-                    <PhotoIcon width="20" />
-                    {isMobileViewport && <span>{t("圖片", "Image")}</span>}
-                  </Button>
-                </Tooltip.Trigger>
+                <Button
+                  aria-label={t("將課表另存為圖片", "Save schedule as image")}
+                  className="shadow-lg"
+                  isIconOnly={!isMobileViewport}
+                  size="sm"
+                  variant="secondary"
+                  onPress={handleImageDownload}
+                >
+                  <PhotoIcon width="20" />
+                  {isMobileViewport && <span>{t("圖片", "Image")}</span>}
+                </Button>
                 <Tooltip.Content>
                   {t("另存圖片", "Save as image")}
                 </Tooltip.Content>
@@ -1133,20 +1133,15 @@ export const WeeklySchedule: FC<WeeklyScheduleProps> = ({
                     Dropdown's context), so it's used directly — wrapping it in
                     Dropdown.Trigger would render a <button> inside a <button>. */}
                 <Tooltip>
-                  <Tooltip.Trigger>
-                    <Button
-                      aria-label={t(
-                        "課表顯示設定",
-                        "Schedule display settings",
-                      )}
-                      isIconOnly={!isMobileViewport}
-                      size="sm"
-                      variant="secondary"
-                    >
-                      <Cog6ToothIcon width="20" />
-                      {isMobileViewport && <span>{t("設定", "Settings")}</span>}
-                    </Button>
-                  </Tooltip.Trigger>
+                  <Button
+                    aria-label={t("課表顯示設定", "Schedule display settings")}
+                    isIconOnly={!isMobileViewport}
+                    size="sm"
+                    variant="secondary"
+                  >
+                    <Cog6ToothIcon width="20" />
+                    {isMobileViewport && <span>{t("設定", "Settings")}</span>}
+                  </Button>
                   <Tooltip.Content>{t("設定", "Settings")}</Tooltip.Content>
                 </Tooltip>
                 <Dropdown.Popover>
