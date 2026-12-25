@@ -1091,7 +1091,7 @@ export const WeeklySchedule: FC<WeeklyScheduleProps> = ({
 
                 Button 直接當 Tooltip 的觸發元素，不包 Tooltip.Trigger：那會多
                 一層 role="button" 的 div，鍵盤每顆按鈕要按兩次 Tab。 */}
-            <div className="flex items-center space-x-2">
+            <div className="flex flex-wrap items-center justify-end gap-2">
               <Tooltip>
                 <Button
                   aria-label={t(

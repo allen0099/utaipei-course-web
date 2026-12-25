@@ -8,8 +8,6 @@ export interface PageMeta {
   /** 頁面名稱，不含品牌後綴；導覽標籤與 <h1> 用的也是它。 */
   name: string;
   title: string;
-  /** 英文介面的分頁標題。 */
-  titleEn: string;
   description: string;
   ogType?: string;
   ogImage?: string;

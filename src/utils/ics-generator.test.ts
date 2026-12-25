@@ -40,6 +40,7 @@ test("each course uses its own campus, the switch is only a fallback", () => {
   expect(exportICS({ campus: "天母", classroom: "博愛 G316" })).toContain(
     ":20260909T181000",
   );
+  expect(exportICS({ class: "通識課程 (天母)" })).toContain(":20260909T183000");
   expect(exportICS({})).toContain(":20260909T181000");
 });
 
