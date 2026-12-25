@@ -190,14 +190,10 @@ export const PDFDocument = ({ link }: { link: string }) => {
                   {t(`頁面 ${activePage}`, `Page ${activePage}`)}
                 </Modal.Heading>
               </Modal.Header>
-              <Modal.Body className="p-2 flex flex-col items-center overflow-auto">
-                <div
-                  className="w-full transform-gpu transition-transform duration-200 ease-in-out"
-                  style={{
-                    transform: `scale(${zoom})`,
-                    transformOrigin: "top center",
-                  }}
-                >
+              <Modal.Body className="p-2 overflow-auto">
+                {/* 放大是把頁面排得更寬，而不是用 CSS scale：scale 不會改變
+                    捲動範圍，左半邊會永遠捲不到。 */}
+                <div style={{ width: `${zoom * 100}%` }}>
                   <Document
                     file={pdfFile}
                     loading={<LoadingState />}
