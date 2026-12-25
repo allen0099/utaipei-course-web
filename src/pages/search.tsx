@@ -288,14 +288,19 @@ export const SearchPage = () => {
   const error = coursesError;
   const refetch = refetchCourses;
 
+  // courses.json 還沒到（或失敗）時只有索引檔的那兩百多門，拿來算筆數會變成
+  // 「共計 7 筆」配上「載入失敗」，所以當成還沒有資料。
   const allCourses = useMemo(
-    () => [
-      ...buildCatalog(
-        courses,
-        teacherIndex?.extraCourses,
-        locationIndex?.extraCourses,
-      ).byCode.values(),
-    ],
+    () =>
+      courses
+        ? [
+            ...buildCatalog(
+              courses,
+              teacherIndex?.extraCourses,
+              locationIndex?.extraCourses,
+            ).byCode.values(),
+          ]
+        : [],
     [courses, teacherIndex, locationIndex],
   );
 
