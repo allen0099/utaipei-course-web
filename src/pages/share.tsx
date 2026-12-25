@@ -13,9 +13,8 @@ import WeeklySchedule from "@/components/weekly-schedule.tsx";
 import { DataTable } from "@/components/data-table.tsx";
 import { buildCourseColumns } from "@/components/course-columns.tsx";
 import {
-  buildCatalog,
   resolveCourses,
-  useCourseCatalog,
+  useCatalogForCodes,
 } from "@/hooks/useCourseCatalog.ts";
 import { EmptyState, LoadingState, Notice } from "@/components/states.tsx";
 import { cardTitle } from "@/components/primitives.ts";
@@ -40,6 +39,7 @@ type DecodeState =
   | { status: "invalid" };
 
 const EMPTY_COURSES: CourseItem[] = [];
+const NO_CODES: string[] = [];
 
 export const SharedSchedulePage = () => {
   const t = useT();
@@ -81,13 +81,14 @@ export const SharedSchedulePage = () => {
   // at all — that zero-fetch property is why old links still work offline.
   const needsCatalog = payload?.v === 2;
   const {
-    data: catalogCourses,
+    catalog,
     loading: catalogLoading,
     error: catalogError,
     refetch: refetchCatalog,
-  } = useCourseCatalog(needsCatalog ? payload.y : "");
-
-  const catalog = useMemo(() => buildCatalog(catalogCourses), [catalogCourses]);
+  } = useCatalogForCodes(
+    needsCatalog ? payload.y : "",
+    needsCatalog ? payload.c : NO_CODES,
+  );
 
   const { courses, missing } = useMemo(() => {
     if (!payload) return { courses: EMPTY_COURSES, missing: 0 };
@@ -215,7 +216,8 @@ export const SharedSchedulePage = () => {
       return <LoadingState label={t("課程資料", "course data")} />;
     }
 
-    if (needsCatalog && catalogError) {
+    // 只有索引檔失敗時，查得到的課照常顯示，少掉的由下方的 missing 說明。
+    if (needsCatalog && catalogError && courses.length === 0) {
       return (
         <FetchError
           message={t(
