@@ -49,6 +49,11 @@ import { useCourseAddGate } from "@/hooks/useCourseAddGate.ts";
 import { FetchError } from "@/components/fetch-error.tsx";
 import { DataFreshness } from "@/components/data-freshness.tsx";
 import { useT } from "@/i18n/language.tsx";
+import {
+  buildSearchText,
+  matchesKeyword,
+  parseKeyword,
+} from "@/utils/keyword.ts";
 
 // 一次畫多少列。原本是「最多 200 筆、超過的看不到」：音樂學系 (320) 與進修推廣處
 // (274) 光是自己的課就超過上限，學生永遠瀏覽不完自己的系。現在改成分批往下載，
@@ -184,6 +189,7 @@ export const SearchPage = () => {
   const [expandedCode, setExpandedCode] = useState<string | null>(null);
   // 逐鍵輸入時輸入框要立刻跟上，但對三千門課重新篩選＋重繪兩百列可以慢半拍。
   const deferredKeyword = useDeferredValue(keyword);
+  const terms = useMemo(() => parseKeyword(deferredKeyword), [deferredKeyword]);
   const isSideBySide = useMediaQuery(SIDE_BY_SIDE_QUERY);
   const { selectedCourses, scheduleYms } = useSelectedCourses();
   const { wishlist, wishlistYms } = useWishlist();
@@ -351,6 +357,24 @@ export const SearchPage = () => {
     return map;
   }, [allCourses]);
 
+  const searchTextByCode = useMemo(
+    () =>
+      new Map(
+        allCourses.map((course) => [
+          course.code,
+          buildSearchText(
+            course.name,
+            course.nameEn,
+            course.code,
+            course.teacher,
+            course.class,
+            course.classroom,
+          ),
+        ]),
+      ),
+    [allCourses],
+  );
+
   // 我的課表只屬於一個學年期；看別的學年期時，拿它來比衝堂沒有意義。
   const scheduleApplies = scheduleYms !== null && scheduleYms === yms;
   const scheduledSlots = useMemo(
@@ -419,18 +443,7 @@ export const SearchPage = () => {
         return false;
       }
 
-      const normalizedKeyword = deferredKeyword.trim().toLowerCase();
-
-      if (!normalizedKeyword) return true;
-
-      return [
-        course.name,
-        course.nameEn,
-        course.code,
-        course.teacher,
-        course.class,
-        course.classroom,
-      ].some((field) => field?.toLowerCase().includes(normalizedKeyword));
+      return matchesKeyword(searchTextByCode.get(course.code) ?? "", terms);
     },
     [
       departmentCode,
@@ -442,7 +455,8 @@ export const SearchPage = () => {
       scheduleApplies,
       conflictingCodes,
       slotsByCode,
-      deferredKeyword,
+      searchTextByCode,
+      terms,
     ],
   );
 
