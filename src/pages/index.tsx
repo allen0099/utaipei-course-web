@@ -219,7 +219,7 @@ export default function IndexPage() {
           data-nosnippet
           className="w-full max-w-4xl rounded-xl border border-border bg-surface p-5"
         >
-          <div className="mb-3 flex items-baseline justify-between gap-3">
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3">
             <h2 className={sectionTitle({ size: "md" })}>
               {t("校園公告", "Announcements")}
             </h2>

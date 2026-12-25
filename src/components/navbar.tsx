@@ -21,7 +21,7 @@ const LanguageSwitch = () => {
   return (
     <button
       aria-label={next === "en" ? "Switch to English" : "切換為中文"}
-      className="rounded-md px-2 py-1.5 text-sm font-medium text-muted hover:bg-surface-secondary hover:text-foreground"
+      className="shrink-0 whitespace-nowrap rounded-md px-2 py-1.5 text-sm font-medium text-muted hover:bg-surface-secondary hover:text-foreground"
       lang={next === "en" ? "en" : "zh-TW"}
       type="button"
       onClick={() => setLanguage(next)}
@@ -121,7 +121,10 @@ export const Navbar = () => {
                 className="w-8 h-8 object-contain"
                 src="/CatMeow.png"
               />
-              <span>{t(siteConfig.name, "UTaipei Course Helper")}</span>
+              {/* 英文品牌名在窄手機上會折成兩三行，行高收緊才塞得進 64px 的導覽列。 */}
+              <span className="leading-tight">
+                {t(siteConfig.name, "UTaipei Course Helper")}
+              </span>
             </NavLink>
             {/* Desktop nav: 首頁 plus one dropdown per group, so every route is
                 reachable without the bar overflowing. */}
@@ -181,7 +184,7 @@ export const Navbar = () => {
           {/* Mobile / tablet right — must mirror the `lg` breakpoint used by the
               desktop links above, otherwise there is no navigation at all
               between the two. */}
-          <div className="flex lg:hidden items-center gap-2">
+          <div className="flex lg:hidden items-center gap-1 sm:gap-2">
             <SearchButton />
             <LanguageSwitch />
             <ThemeSwitch />
@@ -225,7 +228,9 @@ export const Navbar = () => {
 
       {/* Mobile menu — same grouping as desktop, rendered as sections. */}
       {menuOpen && (
-        <div className="lg:hidden px-4 pb-4 flex flex-col gap-4">
+        // 手機橫向時選單比畫面高，而 navbar 是 sticky 的、捲頁面也捲不到後面的
+        // 項目，所以讓選單自己捲。4rem 是上面那一列的高度。
+        <div className="lg:hidden px-4 pb-4 flex flex-col gap-4 max-h-[calc(100dvh-4rem)] overflow-y-auto">
           <NavItemLink
             className="py-1 text-base"
             item={siteConfig.homeItem}
