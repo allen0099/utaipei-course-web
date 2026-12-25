@@ -1,5 +1,9 @@
 import { PartialCourse } from "@/interfaces/globals.ts";
 
+/** 學校沒有停開的欄位，是直接寫在課名後面：「微積分 (停開)」。 */
+export const isCancelledCourse = (course: { name: string }): boolean =>
+  course.name.includes("停開");
+
 /**
  * 是否為「他班開課」。
  *

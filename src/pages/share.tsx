@@ -24,6 +24,7 @@ import { useSelectedCourses } from "@/contexts/selected-courses-context.tsx";
 import { useScheduleSlots } from "@/hooks/useScheduleSlots.ts";
 import { ScheduleCompare } from "@/components/schedule-compare.tsx";
 import { convertCourses } from "@/utils/convert-course.ts";
+import { isCancelledCourse } from "@/utils/course-class.ts";
 import { useYms } from "@/hooks/useYms.ts";
 import {
   decodeSchedule,
@@ -174,8 +175,12 @@ export const SharedSchedulePage = () => {
     return null;
   })();
 
+  const importable = courses.filter((course) => !isCancelledCourse(course));
+  const cancelledCount = courses.length - importable.length;
+
   const canImport =
     !!payload &&
+    importable.length > 0 &&
     !ymsLoading &&
     importBlockedReason === null &&
     importedCount === null;
@@ -183,7 +188,7 @@ export const SharedSchedulePage = () => {
   const handleImport = () => {
     if (!payload) return;
 
-    setImportedCount(importCourses(courses, payload.y));
+    setImportedCount(importCourses(importable, payload.y));
   };
 
   const renderContent = () => {
@@ -341,6 +346,14 @@ export const SharedSchedulePage = () => {
                     "Importing merges these courses into your schedule; nothing you already have is replaced.",
                   )}
                 </p>
+                {cancelledCount > 0 && (
+                  <p className="text-sm text-muted">
+                    {t(
+                      `已停開的 ${cancelledCount} 門課程不會匯入。`,
+                      `${cancelledCount} cancelled course(s) will not be imported.`,
+                    )}
+                  </p>
+                )}
               </>
             ) : (
               <>

@@ -14,6 +14,7 @@ import { useFreshCourses } from "@/hooks/useFreshCourses.ts";
 import { useYms } from "@/hooks/useYms.ts";
 import { PartialCourse } from "@/interfaces/globals.ts";
 import { convertCourses } from "@/utils/convert-course.ts";
+import { isCancelledCourse } from "@/utils/course-class.ts";
 import { findConflictsAgainstSchedule } from "@/utils/schedule-conflict.ts";
 import { useT } from "@/i18n/language.tsx";
 import { semesterName } from "@/i18n/terms.ts";
@@ -139,7 +140,7 @@ export const WishlistCard = ({
                     `將 ${course.name} 加入我的課表`,
                     `Add ${nameOf(course)} to My Schedule`,
                   )}
-                  isDisabled={!canAdd}
+                  isDisabled={!canAdd || isCancelledCourse(course)}
                   size="sm"
                   variant="secondary"
                   onPress={() => promote(course)}

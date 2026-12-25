@@ -1,5 +1,6 @@
 import { PartialCourse } from "@/interfaces/globals.ts";
 import { convertCourses } from "@/utils/convert-course.ts";
+import { isCancelledCourse } from "@/utils/course-class.ts";
 
 export type ChangedField =
   "name" | "time" | "classroom" | "teacher" | "credits";
@@ -83,7 +84,7 @@ export const refreshCourses = (
         : (latest ?? snapshot);
     const change: CourseChange = {
       course,
-      cancelled: course.name.includes("停開"),
+      cancelled: isCancelledCourse(course),
       unlisted: !latest,
       fields: latest ? changedFields(snapshot, latest) : [],
     };
