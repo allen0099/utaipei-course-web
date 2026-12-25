@@ -7,6 +7,7 @@ import { siteConfig } from "@/config/site.ts";
 import { PartialCourse } from "@/interfaces/globals.ts";
 import { mapLinkForClassroom } from "@/utils/classroom-link.ts";
 import { Translate } from "@/i18n/language.tsx";
+import { courseTime } from "@/i18n/terms.ts";
 import { isOtherClassCourse } from "@/utils/course-class.ts";
 
 export type CourseColumnKey =
@@ -311,7 +312,7 @@ export const buildCourseColumns = <T extends PartialCourse>(
       label: t("時間", "Time"),
       width: "w-[9%]",
       cellClassName: "tabular-nums",
-      render: (course) => mutedIfUndecided(course.time),
+      render: (course) => mutedIfUndecided(courseTime(course.time, t)),
     },
     classroom: {
       // 教室已含校區前綴（「博愛 G313」），所以不另開校區欄。

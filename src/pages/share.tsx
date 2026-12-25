@@ -13,12 +13,13 @@ import WeeklySchedule from "@/components/weekly-schedule.tsx";
 import { DataTable } from "@/components/data-table.tsx";
 import { buildCourseColumns } from "@/components/course-columns.tsx";
 import {
+  ResolvedCourses,
   resolveCourses,
   useCatalogForCodes,
 } from "@/hooks/useCourseCatalog.ts";
 import { EmptyState, LoadingState, Notice } from "@/components/states.tsx";
 import { cardTitle } from "@/components/primitives.ts";
-import { CourseItem, PartialCourse } from "@/interfaces/globals.ts";
+import { PartialCourse } from "@/interfaces/globals.ts";
 import { FetchError } from "@/components/fetch-error.tsx";
 import { useSelectedCourses } from "@/contexts/selected-courses-context.tsx";
 import { useScheduleSlots } from "@/hooks/useScheduleSlots.ts";
@@ -39,7 +40,7 @@ type DecodeState =
   | { status: "ok"; payload: SharedSchedulePayload }
   | { status: "invalid" };
 
-const EMPTY_COURSES: CourseItem[] = [];
+const EMPTY_COURSES: PartialCourse[] = [];
 const NO_CODES: string[] = [];
 
 export const SharedSchedulePage = () => {
@@ -91,7 +92,7 @@ export const SharedSchedulePage = () => {
     needsCatalog ? payload.c : NO_CODES,
   );
 
-  const { courses, missing } = useMemo(() => {
+  const { courses, missing } = useMemo<ResolvedCourses>(() => {
     if (!payload) return { courses: EMPTY_COURSES, missing: 0 };
 
     if (payload.v === 1) {
@@ -282,8 +283,13 @@ export const SharedSchedulePage = () => {
         )}
 
         <Card className="w-full">
-          <Card.Header className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className={cardTitle()}>課程列表（{courses.length}）</h3>
+          <Card.Header className="flex-row flex-wrap items-center justify-between gap-2">
+            <h3 className={cardTitle()}>
+              {t(
+                `課程列表（${courses.length}）`,
+                `Courses (${courses.length})`,
+              )}
+            </h3>
             {semesterName && (
               <span className="text-sm text-muted">{semesterName}</span>
             )}
@@ -291,7 +297,9 @@ export const SharedSchedulePage = () => {
           <Card.Content>
             <DataTable
               cardSubtitle={(course) => course.code}
-              cardTitle={(course) => course.name}
+              cardTitle={(course) =>
+                t(course.name, course.nameEn || course.name)
+              }
               columns={columns}
               rowKey={(course, index) =>
                 `${course.code}-${course.class}-${index}`

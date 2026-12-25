@@ -16,6 +16,20 @@ const DAYS_EN = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 export const dayName = (day: number, t: Translate): string =>
   t(DAYS_ZH[day] ?? "", DAYS_EN[day] ?? "");
 
+/**
+ * 資料裡的上課時間 "(二) 2-4 (四) 6" → "(Tue) 2-4 (Thu) 6"。
+ *
+ * 值本身維持中文（convertCourses 要解析它），顯示時才轉。
+ */
+export const courseTime = (time: string, t: Translate): string =>
+  t(
+    time,
+    time.replace(
+      /\(([一二三四五六日])\)/g,
+      (_, day: string) => `(${DAYS_EN[DAYS_ZH.indexOf(`週${day}`)]})`,
+    ),
+  );
+
 /** "115 學年度第 1 學期" → "AY 115, Semester 1"（民國學年度照學校的編號保留）。 */
 export const semesterName = (displayName: string, t: Translate): string =>
   t(

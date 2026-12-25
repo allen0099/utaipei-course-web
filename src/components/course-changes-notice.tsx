@@ -7,6 +7,7 @@ import {
 import { Notice } from "@/components/states.tsx";
 import { UseFreshCoursesResult } from "@/hooks/useFreshCourses.ts";
 import { useT } from "@/i18n/language.tsx";
+import { courseTime } from "@/i18n/terms.ts";
 import { ChangedField, CourseChange } from "@/utils/course-changes.ts";
 
 export interface CourseChangesNoticeProps {
@@ -29,6 +30,9 @@ export const CourseChangesNotice = ({
     credits: t("學分", "Credits"),
   };
 
+  const valueOf = (field: ChangedField, value: string) =>
+    (field === "time" ? courseTime(value, t) : value) || t("未定", "TBD");
+
   const describe = ({ cancelled, unlisted, fields }: CourseChange) =>
     [
       cancelled && t("已停開", "Cancelled"),
@@ -42,7 +46,7 @@ export const CourseChangesNotice = ({
         .filter(({ field }) => !(cancelled && field === "name"))
         .map(
           ({ field, before, after }) =>
-            `${fieldLabels[field]} ${before || t("未定", "TBD")} → ${after || t("未定", "TBD")}`,
+            `${fieldLabels[field]} ${valueOf(field, before)} → ${valueOf(field, after)}`,
         ),
     ]
       .filter(Boolean)

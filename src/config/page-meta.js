@@ -14,6 +14,8 @@
 export const SITE = {
   /** 品牌全名，用於 og:site_name、author 與 title 後綴。 */
   name: "北市大選課小幫手",
+  /** 英文介面的品牌名稱，只用在分頁標題。 */
+  nameEn: "UTaipei Course Helper",
   /** UI 上顯示的短名（navbar、首頁 h1）。 */
   shortName: "選課小幫手",
   baseUrl: "https://utc.allen0099.tw",
@@ -53,6 +55,7 @@ export const OG_IMAGE_HEIGHT = 630;
 /**
  * @param {{
  *   name: string,
+ *   nameEn?: string,
  *   title?: string,
  *   description: string,
  *   ogImage?: string,
@@ -65,6 +68,8 @@ function page(meta) {
     /** 導覽標籤／麵包屑用的頁面名稱，不含品牌後綴。 */
     name: meta.name,
     title: meta.title ?? `${meta.name} - ${SITE.name}`,
+    /** 英文介面的分頁標題。給爬蟲看的 meta 與靜態 HTML 一律用中文的 title。 */
+    titleEn: meta.nameEn ? `${meta.nameEn} - ${SITE.nameEn}` : SITE.nameEn,
     description: meta.description,
     ogType: "website",
     // 每頁一張 1200×630 的分享圖；沒指定就退回站台預設的那張。
@@ -91,24 +96,28 @@ export const pageMeta = {
   }),
   "/calendar": page({
     name: "校園行事曆",
+    nameEn: "Academic Calendar",
     description:
       "查看臺北市立大學各學年度學期重要日程，可下載 .ics 或複製訂閱網址，讓學校更新自動同步到個人日曆。",
     ogImage: "/og/calendar.png",
   }),
   "/search": page({
     name: "課程查詢",
+    nameEn: "Course Search",
     description:
       "依學年期、學院系所或關鍵字搜尋臺北市立大學開課資料，勾選後即時組成週課表。",
     ogImage: "/og/search.png",
   }),
   "/my-schedule": page({
     name: "我的課表",
+    nameEn: "My Schedule",
     description:
       "集中管理在課程查詢或班級／教師課表勾選的課程，自動標示衝堂時段，可分享連結或匯出成 .ics 日曆與課表圖片。",
     ogImage: "/og/my-schedule.png",
   }),
   "/share": page({
     name: "分享的課表",
+    nameEn: "Shared Schedule",
     description:
       "開啟別人分享的課表連結，唯讀檢視上課時間與衝堂狀況，也能一鍵合併到自己的課表。",
     // noIndex 不代表不需要分享圖——這頁正是最常被貼進聊天室的那一頁，預覽圖
@@ -121,12 +130,14 @@ export const pageMeta = {
   }),
   "/schedules/teacher": page({
     name: "教師課表",
+    nameEn: "Teacher Schedules",
     description:
       "依學年期與系級選擇教師，查看該教師整學期的授課科目、上課時間與週課表。",
     ogImage: "/og/schedules-teacher.png",
   }),
   "/schedules/class": page({
     name: "班級課表",
+    nameEn: "Class Schedules",
     description:
       "依學年期、學院、系所選擇班級，查看該班整學期的排課清單與週課表，含學分、必選修、教師、時間與教室。",
     ogImage: "/og/schedules-class.png",
@@ -134,24 +145,28 @@ export const pageMeta = {
   "/schedules/location": page({
     // 資料裡不只教室，還有攀岩場地、田徑場、網球場等場地，所以是「地點」不是「教室」。
     name: "地點課表",
+    nameEn: "Room Schedules",
     description:
       "查詢教室、球場、田徑場等場地整學期的使用狀況，確認哪些時段已被排課。",
     ogImage: "/og/schedules-location.png",
   }),
   "/schedules/free-rooms": page({
     name: "尋找空教室",
+    nameEn: "Find Free Rooms",
     description:
       "選擇星期與節次，列出該時段沒有排課的教室與場地，並顯示之後還能空到第幾節。",
     ogImage: "/og/schedules-free-rooms.png",
   }),
   "/map": page({
     name: "校園地圖",
+    nameEn: "Campus Map",
     description:
       "博愛與天母校區大樓代碼對照表，搭配互動樓層平面圖，快速找到上課教室的位置。",
     ogImage: "/og/map.png",
   }),
   "/timetable": page({
     name: "校園節次表",
+    nameEn: "Class Periods",
     description:
       "博愛與天母校區各節次的上下課時間對照，確認第幾節課從幾點開始。",
     ogImage: "/og/timetable.png",

@@ -9,6 +9,7 @@ import {
   canonicalUrl,
   getPageMeta,
 } from "@/config/meta";
+import { useT } from "@/i18n/language.tsx";
 
 interface SEOProps {
   title?: string;
@@ -30,18 +31,21 @@ export default function SEO({
   ogImageAlt,
   noIndex = false,
 }: SEOProps) {
+  const t = useT();
   const location = useLocation();
   const pageMeta = getPageMeta(location.pathname);
 
   const seoTitle = title || pageMeta.title;
+  const documentTitle = title || t(pageMeta.title, pageMeta.titleEn);
   const seoDescription = description || pageMeta.description;
   const seoOgType = ogType || pageMeta.ogType || "website";
   const seoOgImage = ogImage || pageMeta.ogImage;
   const seoOgImageAlt = ogImageAlt || pageMeta.ogImageAlt || SITE.ogImageAlt;
 
   useEffect(() => {
-    // Update document title
-    document.title = seoTitle;
+    // 分頁標題是給使用者看的，跟著介面語言；下面的 og／twitter 與 JSON-LD 是
+    // 分享預覽用的，跟靜態 HTML 一樣固定用中文。
+    document.title = documentTitle;
 
     // GitHub Pages 會把 /search 轉址到 /search/，所以正規網址一律用尾斜線版本；
     // 這裡走的是跟產生靜態 HTML 同一個 canonicalUrl()，兩邊才不會給出不同答案。
@@ -145,6 +149,7 @@ export default function SEO({
     }
   }, [
     location.pathname,
+    documentTitle,
     seoTitle,
     seoDescription,
     seoOgType,
