@@ -1,3 +1,5 @@
+import { createRequire } from "node:module";
+
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
@@ -13,6 +15,21 @@ const DATA_JSON =
   /^https:\/\/allen0099\.github\.io\/utaipei-course-crawler\/.*\.json$/;
 const DATA_PDF =
   /^https:\/\/allen0099\.github\.io\/utaipei-course-crawler\/.*\.pdf$/;
+
+// react-pdf 內含的 pdf.js API 與我們打包的 worker 版本不同時，PDF 會全部打不開，
+// 但型別檢查與建置都不會出錯。在這裡擋下來，自動升級的 PR 才不會帶著壞掉的 PDF
+// 合併。
+const require = createRequire(import.meta.url);
+const workerVersion = require("pdfjs-dist/package.json").version;
+const apiVersion = createRequire(require.resolve("react-pdf"))(
+  "pdfjs-dist/package.json",
+).version;
+
+if (workerVersion !== apiVersion) {
+  throw new Error(
+    `pdfjs-dist 是 ${workerVersion}，但 react-pdf 使用 ${apiVersion}；請把 package.json 的 pdfjs-dist 改成 ${apiVersion}。`,
+  );
+}
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
