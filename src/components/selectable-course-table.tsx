@@ -9,6 +9,7 @@ import { StarIcon as StarSolidIcon } from "@heroicons/react/24/solid";
 import { DataTable, DataTableColumn } from "@/components/data-table.tsx";
 import { useSelectedCourses } from "@/contexts/selected-courses-context.tsx";
 import { useWishGate, useWishlist } from "@/contexts/wishlist-context.tsx";
+import { useIsMobileViewport } from "@/hooks/useIsMobileViewport.ts";
 import { PartialCourse } from "@/interfaces/globals.ts";
 import { convertCourses } from "@/utils/convert-course.ts";
 import { isCancelledCourse } from "@/utils/course-class.ts";
@@ -65,6 +66,7 @@ export const SelectableCourseTable = ({
     (wishlistYms === null || wishlistYms === yms) && isCodeWished(item);
   const canWish = useWishGate(yms);
   const t = useT();
+  const isMobile = useIsMobileViewport();
   // 英文介面優先用英文課名（與 course-columns 的科目欄一致）。
   const nameOf = (item: PartialCourse) =>
     t(item.name, item.nameEn || item.name);
@@ -81,26 +83,27 @@ export const SelectableCourseTable = ({
     [courses, selectedCourses, scheduleApplies],
   );
 
-  const renderConflictWarning = (item: PartialCourse) => {
+  const conflictLabel = (item: PartialCourse) => {
     const names = conflictNames.get(item.code);
 
     if (!names || names.size === 0) return null;
 
-    const label = t(
+    return t(
       `與 ${Array.from(names).join("、")} 衝堂`,
       `Conflicts with ${Array.from(names).join(", ")}`,
     );
+  };
+
+  const renderConflictWarning = (item: PartialCourse) => {
+    const label = conflictLabel(item);
+
+    // 手機卡片把整句寫在課名下面：觸控沒有 hover，圖示點了也不會說跟誰衝堂。
+    if (!label || isMobile) return null;
 
     return (
       <Tooltip>
         <Tooltip.Trigger>
-          <span
-            aria-label={label}
-            className="text-danger"
-            // Tooltips never fire on touch, so the label has to be reachable
-            // without hover as well.
-            title={label}
-          >
+          <span aria-label={label} className="text-danger" title={label}>
             <ExclamationTriangleIcon width={16} />
           </span>
         </Tooltip.Trigger>
@@ -113,13 +116,27 @@ export const SelectableCourseTable = ({
     <DataTable
       cardFooter={cardFooter}
       cardSubtitle={(item) => item.code}
-      cardTitle={nameOf}
+      cardTitle={(item) => {
+        const label = conflictLabel(item);
+
+        return (
+          <>
+            {nameOf(item)}
+            {label && (
+              <span className="flex items-start gap-1 text-xs font-normal text-danger">
+                <ExclamationTriangleIcon className="shrink-0" width={16} />
+                {label}
+              </span>
+            )}
+          </>
+        );
+      }}
       className={className}
       columns={columns}
       leading={{
         label: t("加入", "Add"),
-        // 勾選框 + 星號 + 衝堂圖示，預設的 w-14 放不下。
-        width: "w-24",
+        // 勾選框 + 星號 + 衝堂圖示，預設的 w-14 放不下；觸控裝置的間距又更大。
+        width: "w-24 pointer-coarse:w-32",
         render: (item) => {
           // 停開的課沒有東西可以勾；已經在課表或收藏裡的要留著原本的控制項，
           // 不然沒辦法移除。
@@ -132,7 +149,9 @@ export const SelectableCourseTable = ({
           }
 
           return (
-            <div className="flex items-center gap-1">
+            // 觸控時 gap-6 讓勾選框與星號的中心剛好相距 44px，兩個 44px 的觸控
+            // 區相接而不重疊（見 globals.css）。
+            <div className="flex items-center gap-1 pointer-coarse:gap-6">
               <Checkbox
                 aria-label={t(
                   `將 ${item.name} (${item.class}) 加入我的課表`,
@@ -169,7 +188,7 @@ export const SelectableCourseTable = ({
                 className={
                   isSelected(item)
                     ? "invisible size-6"
-                    : "grid size-6 place-items-center rounded text-muted hover:text-amber-500 disabled:opacity-30 aria-pressed:text-amber-500"
+                    : "touch-target grid size-6 place-items-center rounded text-muted hover:text-amber-500 disabled:opacity-30 aria-pressed:text-amber-500"
                 }
                 disabled={isSelected(item) || (!canWish && !isWished(item))}
                 type="button"
