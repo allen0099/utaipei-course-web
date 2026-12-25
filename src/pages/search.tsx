@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useSearchParams } from "react-router";
+import { useLocation, useSearchParams } from "react-router";
 import { Button, Separator, SearchField, ToggleButton } from "@heroui/react";
 import { Key } from "@react-types/shared";
 import { InformationCircleIcon } from "@heroicons/react/24/outline";
@@ -85,6 +85,7 @@ const COLUMN_KEYS: CourseColumnKey[] = [
 // Query string keys used to sync search filters to the URL so results can
 // be bookmarked/shared.
 const PARAM_YMS = "yms";
+const PARAM_COLLEGE = "college";
 const PARAM_DEPARTMENT = "dept";
 const PARAM_KEYWORD = "q";
 const PARAM_REQUIRED = "req";
@@ -169,6 +170,7 @@ const HoverPreview = ({
 export const SearchPage = () => {
   const t = useT();
   const [searchParams, setSearchParams] = useSearchParams();
+  const { state: historyState } = useLocation();
 
   // Read the initial filter values once from the URL; subsequent user
   // interaction is the source of truth and is written back to the URL below.
@@ -181,15 +183,16 @@ export const SearchPage = () => {
   const [departmentCode, setDepartmentCode] = useState<string>(
     () => searchParams.get(PARAM_DEPARTMENT) || "",
   );
-  // 學院 (dpt_id) — narrows the 科系 (unt_id) list below. Not persisted in the
-  // URL; on restore it's derived from the department (unt_id) instead.
+  // 學院 (dpt_id) — narrows the 科系 (unt_id) list below, and filters by all of
+  // its departments when none is picked. Only that second case is written to the
+  // URL; otherwise it's derived from the department (unt_id) on restore.
   //
   // Only the user's *explicit* choice lives in state: `null` means "hasn't
   // picked one", `""` means they deliberately picked 不限學院. The effective
   // value is computed during render further down, so a URL-restored department
   // doesn't need an effect to write the college back into state.
   const [pickedCollegeCode, setPickedCollegeCode] = useState<string | null>(
-    null,
+    () => searchParams.get(PARAM_COLLEGE),
   );
   const [required, setRequired] = useState<string>(
     () => searchParams.get(PARAM_REQUIRED) || "",
@@ -257,40 +260,10 @@ export const SearchPage = () => {
   };
 
   const onDepartmentChange = (id: Key | null) => {
+    // 學院可能是由系所反推出來的，清掉系所時要留住它，改成看整個學院。
+    setPickedCollegeCode(collegeCode);
     setDepartmentCode(id?.toString() || "");
   };
-
-  // Keep the URL query string in sync with the current filters so the page
-  // can be bookmarked or shared with the same search results restored.
-  useEffect(() => {
-    const params = new URLSearchParams();
-
-    if (yms) params.set(PARAM_YMS, yms);
-    if (departmentCode) params.set(PARAM_DEPARTMENT, departmentCode);
-    if (keyword) params.set(PARAM_KEYWORD, keyword);
-    if (required) params.set(PARAM_REQUIRED, required);
-    if (campus) params.set(PARAM_CAMPUS, campus);
-    if (slots.size > 0) params.set(PARAM_TIME, [...slots].sort().join("."));
-    if (strictTime) params.set(PARAM_STRICT, "1");
-    if (freeOnly) params.set(PARAM_FREE, "1");
-    if (sortKey) params.set(PARAM_SORT, sortKey);
-
-    setSearchParams(params, { replace: true });
-    // setSearchParams is stable across renders (identity may change but
-    // behavior doesn't); omitting it avoids re-running this effect from its
-    // own updates while still reacting to filter changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    yms,
-    departmentCode,
-    keyword,
-    required,
-    campus,
-    slots,
-    strictTime,
-    freeOnly,
-    sortKey,
-  ]);
 
   // courses.json is the whole catalogue. The two index files are still fetched
   // because each carries ~200 courses courses.json does not have (ones no class
@@ -316,10 +289,16 @@ export const SearchPage = () => {
   // 學院→科系 master data. Failures/absence (e.g. an old year without a
   // backfilled file) are non-fatal: the department selector falls back to the
   // flat teacher units below, so course search keeps working.
-  const { data: colleges = [] } = useFetchJson<CollegeItem[]>(
+  const { data: allColleges } = useFetchJson<CollegeItem[]>(
     yms
       ? `${siteConfig.links.github.api}/${year}/${semester}/departments.json`
       : null,
+  );
+  // 「校際選課」底下沒有任何系所，選了也篩不出東西。
+  const colleges = useMemo(
+    () =>
+      (allColleges ?? []).filter((college) => college.departments.length > 0),
+    [allColleges],
   );
 
   const loading = coursesLoading;
@@ -369,6 +348,18 @@ export const SearchPage = () => {
   const collegeCode =
     pickedCollegeCode ??
     (departmentCode ? (collegeByDepartment.get(departmentCode) ?? "") : "");
+
+  // 系所篩選實際比對的代碼：選了系所就是它，只選學院就是底下全部系所，都沒選是
+  // null。網址上的學院代碼在這個學年期不存在時也當成沒選。
+  const departmentCodes = useMemo(() => {
+    if (departmentCode) return [departmentCode];
+
+    return (
+      colleges
+        .find((college) => college.code === collegeCode)
+        ?.departments.map((department) => department.code) ?? null
+    );
+  }, [departmentCode, collegeCode, colleges]);
 
   // 科系 options: the selected 學院's departments in cascade mode, or the flat
   // teacher units as a fallback when departments.json is unavailable.
@@ -431,8 +422,8 @@ export const SearchPage = () => {
   }, [slotsByCode, scheduledSlots]);
 
   const hasFilter =
-    deferredKeyword.trim().length > 0 ||
-    departmentCode.length > 0 ||
+    terms.length > 0 ||
+    departmentCodes !== null ||
     required.length > 0 ||
     campus.length > 0 ||
     slots.size > 0;
@@ -442,7 +433,10 @@ export const SearchPage = () => {
   // 旁邊的數字就會變成 0，看不出切過去會有幾筆。
   const matches = useCallback(
     (course: PartialCourse, skip?: "required" | "campus") => {
-      if (departmentCode && !course.departmentCodes?.includes(departmentCode)) {
+      if (
+        departmentCodes &&
+        !course.departmentCodes?.some((code) => departmentCodes.includes(code))
+      ) {
         return false;
       }
 
@@ -478,7 +472,7 @@ export const SearchPage = () => {
       return matchesKeyword(searchTextByCode.get(course.code) ?? "", terms);
     },
     [
-      departmentCode,
+      departmentCodes,
       required,
       campus,
       slots,
@@ -554,6 +548,8 @@ export const SearchPage = () => {
   };
 
   const clearFilters = () => {
+    setPickedCollegeCode(null);
+    setDepartmentCode("");
     setKeyword("");
     setRequired("");
     setCampus("");
@@ -563,6 +559,8 @@ export const SearchPage = () => {
   };
 
   const activeFilterCount =
+    (collegeCode ? 1 : 0) +
+    (departmentCode ? 1 : 0) +
     (keyword ? 1 : 0) +
     (required ? 1 : 0) +
     (campus ? 1 : 0) +
@@ -585,7 +583,7 @@ export const SearchPage = () => {
   // 對不上，自然回到第一批 —— 不需要另外寫一個 effect 去重設。
   const filterKey = [
     yms,
-    departmentCode,
+    departmentCode || collegeCode,
     deferredKeyword,
     required,
     campus,
@@ -594,8 +592,48 @@ export const SearchPage = () => {
     freeOnly,
     sortKey,
   ].join("|");
-  const [paging, setPaging] = useState({ key: filterKey, count: PAGE_SIZE });
+  const [paging, setPaging] = useState({
+    key: filterKey,
+    count: Number(historyState?.visibleCount) || PAGE_SIZE,
+  });
   const visibleCount = paging.key === filterKey ? paging.count : PAGE_SIZE;
+
+  // Keep the URL query string in sync with the current filters so the page
+  // can be bookmarked or shared with the same search results restored.
+  useEffect(() => {
+    const params = new URLSearchParams();
+
+    if (yms) params.set(PARAM_YMS, yms);
+    if (departmentCode) params.set(PARAM_DEPARTMENT, departmentCode);
+    else if (collegeCode) params.set(PARAM_COLLEGE, collegeCode);
+    if (keyword) params.set(PARAM_KEYWORD, keyword);
+    if (required) params.set(PARAM_REQUIRED, required);
+    if (campus) params.set(PARAM_CAMPUS, campus);
+    if (slots.size > 0) params.set(PARAM_TIME, [...slots].sort().join("."));
+    if (strictTime) params.set(PARAM_STRICT, "1");
+    if (freeOnly) params.set(PARAM_FREE, "1");
+    if (sortKey) params.set(PARAM_SORT, sortKey);
+
+    // 展開到第幾筆不屬於連結的一部分，放在 history state：從教室地圖按上一頁
+    // 回來時還在，貼給別人的網址則不會帶著它。
+    setSearchParams(params, { replace: true, state: { visibleCount } });
+    // setSearchParams is stable across renders (identity may change but
+    // behavior doesn't); omitting it avoids re-running this effect from its
+    // own updates while still reacting to filter changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    yms,
+    departmentCode,
+    collegeCode,
+    keyword,
+    required,
+    campus,
+    slots,
+    strictTime,
+    freeOnly,
+    sortKey,
+    visibleCount,
+  ]);
 
   const renderResults = () => {
     if (!yms) {
