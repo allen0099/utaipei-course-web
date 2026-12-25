@@ -48,6 +48,8 @@ interface WishlistContextValue {
   /** 學年期對不上時回傳 false，什麼都不做。 */
   toggleWish: (course: PartialCourse, yms: string) => boolean;
   removeWish: (course: { code: string }) => void;
+  /** 用最新的課程資料覆蓋已收藏的那幾門；清單裡沒有的不會加進來。 */
+  updateWishes: (courses: PartialCourse[]) => void;
   clearWishlist: () => void;
 }
 
@@ -150,6 +152,17 @@ export const WishlistProvider = ({ children }: { children: ReactNode }) => {
     [isWished, removeWish, wishlistYms],
   );
 
+  const updateWishes = useCallback((courses: PartialCourse[]) => {
+    setMap((prev) => ({
+      ...prev,
+      ...Object.fromEntries(
+        courses
+          .map((course) => [getCourseKey(course), course] as const)
+          .filter(([key]) => key in prev),
+      ),
+    }));
+  }, []);
+
   const clearWishlist = useCallback(() => {
     setMap({});
     setStoredYms(null);
@@ -164,9 +177,18 @@ export const WishlistProvider = ({ children }: { children: ReactNode }) => {
       isWished,
       toggleWish,
       removeWish,
+      updateWishes,
       clearWishlist,
     }),
-    [wishlist, wishlistYms, isWished, toggleWish, removeWish, clearWishlist],
+    [
+      wishlist,
+      wishlistYms,
+      isWished,
+      toggleWish,
+      removeWish,
+      updateWishes,
+      clearWishlist,
+    ],
   );
 
   return (

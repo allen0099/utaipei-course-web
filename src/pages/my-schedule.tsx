@@ -12,6 +12,7 @@ import { PageHeader } from "@/components/page-header.tsx";
 import DefaultLayout from "@/layouts/default";
 import WeeklySchedule from "@/components/weekly-schedule.tsx";
 import { useSelectedCourses } from "@/contexts/selected-courses-context.tsx";
+import { useFreshCourses } from "@/hooks/useFreshCourses.ts";
 import { useScheduleSlots } from "@/hooks/useScheduleSlots.ts";
 import { useYms } from "@/hooks/useYms.ts";
 import { PartialCourse } from "@/interfaces/globals.ts";
@@ -20,6 +21,7 @@ import { DataTable } from "@/components/data-table.tsx";
 import { buildCourseColumns } from "@/components/course-columns.tsx";
 import { EmptyState, Notice } from "@/components/states.tsx";
 import { PageSection } from "@/components/panel.tsx";
+import { CourseChangesNotice } from "@/components/course-changes-notice.tsx";
 import { ShareScheduleModal } from "@/components/share-schedule-modal.tsx";
 import { ScheduleSummary } from "@/components/schedule-summary.tsx";
 import { WishlistCard } from "@/components/wishlist-card.tsx";
@@ -27,8 +29,16 @@ import { useT } from "@/i18n/language.tsx";
 import { semesterName as toSemesterName } from "@/i18n/terms.ts";
 
 export const MySchedulePage = () => {
-  const { selectedCourses, scheduleYms, removeCourse, clearAll } =
-    useSelectedCourses();
+  const {
+    selectedCourses,
+    scheduleYms,
+    importCourses,
+    removeCourse,
+    clearAll,
+  } = useSelectedCourses();
+  // 以下一律用 courses（最新資料），selectedCourses 只是加入當時的快照。
+  const fresh = useFreshCourses(selectedCourses, scheduleYms);
+  const { courses } = fresh;
   const { defaultCode, displayNameOf } = useYms();
   const navigate = useNavigate();
   const t = useT();
@@ -40,7 +50,7 @@ export const MySchedulePage = () => {
     conflictNamesByCourseCode,
     conflictCourseCodes,
     hasConflicts,
-  } = useScheduleSlots(selectedCourses);
+  } = useScheduleSlots(courses);
 
   const semesterName = toSemesterName(displayNameOf(scheduleYms), t);
   const nameOf = (course: PartialCourse) =>
@@ -88,7 +98,7 @@ export const MySchedulePage = () => {
           title={t("我的課表", "My Schedule")}
         />
 
-        {selectedCourses.length === 0 ? (
+        {courses.length === 0 ? (
           <div className="flex w-full max-w-5xl flex-col gap-6">
             <EmptyState
               action={
@@ -106,7 +116,7 @@ export const MySchedulePage = () => {
               title={t("尚未選擇任何課程", "No courses selected yet")}
             />
             {/* 課表是空的不代表沒有收藏：只收藏、還沒排課是最常見的起點。 */}
-            <WishlistCard className="w-full" />
+            <WishlistCard className="w-full" scheduled={courses} />
           </div>
         ) : (
           <div className="w-full max-w-5xl flex flex-col gap-6">
@@ -118,6 +128,13 @@ export const MySchedulePage = () => {
                 )}
               </Notice>
             )}
+
+            <CourseChangesNotice
+              fresh={fresh}
+              onAcknowledge={() =>
+                scheduleYms && importCourses(courses, scheduleYms)
+              }
+            />
 
             {hasConflicts && (
               <Notice
@@ -131,22 +148,23 @@ export const MySchedulePage = () => {
               </Notice>
             )}
 
-            <ScheduleSummary
-              courses={selectedCourses}
-              slots={scheduleCourses}
-            />
+            <ScheduleSummary courses={courses} slots={scheduleCourses} />
 
             <Card className="w-full">
               <Card.Header className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-col">
                   <h3 className={cardTitle()}>
                     {t(
-                      `已選課程（${selectedCourses.length}）`,
-                      `Selected courses (${selectedCourses.length})`,
+                      `已選課程（${courses.length}）`,
+                      `Selected courses (${courses.length})`,
                     )}
                   </h3>
                   {semesterName && (
-                    <span className="text-sm text-muted">{semesterName}</span>
+                    <span className="text-sm text-muted">
+                      {semesterName}
+                      {fresh.loading &&
+                        t("・核對最新資料中⋯", " · checking for updates…")}
+                    </span>
                   )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -195,12 +213,12 @@ export const MySchedulePage = () => {
                     ),
                   }}
                   rowKey={(course) => `${course.code}-${course.class}`}
-                  rows={selectedCourses}
+                  rows={courses}
                 />
               </Card.Content>
             </Card>
 
-            <WishlistCard className="w-full" />
+            <WishlistCard className="w-full" scheduled={courses} />
 
             <WeeklySchedule
               customizableColors
@@ -210,9 +228,7 @@ export const MySchedulePage = () => {
                 <Button
                   variant="danger"
                   onPress={() => {
-                    const course = selectedCourses.find(
-                      (item) => item.code === code,
-                    );
+                    const course = courses.find((item) => item.code === code);
 
                     if (course) removeCourse(course);
                     close();
@@ -239,7 +255,7 @@ export const MySchedulePage = () => {
 
             {scheduleYms && (
               <ShareScheduleModal
-                courses={selectedCourses}
+                courses={courses}
                 defaultTitle={
                   semesterName
                     ? t(`${semesterName}課表`, `${semesterName} schedule`)
@@ -266,10 +282,10 @@ export const MySchedulePage = () => {
                     <Modal.Body>
                       <p className="text-muted">
                         {t(
-                          `將移除目前已選的 ${selectedCourses.length} 門課程，且無法復原。`,
-                          selectedCourses.length === 1
+                          `將移除目前已選的 ${courses.length} 門課程，且無法復原。`,
+                          courses.length === 1
                             ? "This removes the 1 course you have selected and cannot be undone."
-                            : `This removes all ${selectedCourses.length} courses you have selected and cannot be undone.`,
+                            : `This removes all ${courses.length} courses you have selected and cannot be undone.`,
                         )}
                       </p>
                     </Modal.Body>

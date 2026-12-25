@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { Button, Card } from "@heroui/react";
 import { PlusIcon, TrashIcon } from "@heroicons/react/24/outline";
 
+import { CourseChangesNotice } from "@/components/course-changes-notice.tsx";
 import { DataTable } from "@/components/data-table.tsx";
 import { buildCourseColumns } from "@/components/course-columns.tsx";
 import { Notice } from "@/components/states.tsx";
@@ -9,6 +10,7 @@ import { cardTitle } from "@/components/primitives.ts";
 import { useSelectedCourses } from "@/contexts/selected-courses-context.tsx";
 import { useWishlist } from "@/contexts/wishlist-context.tsx";
 import { useCourseAddGate } from "@/hooks/useCourseAddGate.ts";
+import { useFreshCourses } from "@/hooks/useFreshCourses.ts";
 import { useYms } from "@/hooks/useYms.ts";
 import { PartialCourse } from "@/interfaces/globals.ts";
 import { convertCourses } from "@/utils/convert-course.ts";
@@ -22,9 +24,24 @@ import { semesterName } from "@/i18n/terms.ts";
  * 衝堂欄比的是「這門收藏 vs 目前的課表」，不是收藏彼此之間 —— 兩門互相衝堂的
  * 候選課同時留著很正常，那正是「還在二選一」的狀態。
  */
-export const WishlistCard = ({ className }: { className?: string }) => {
-  const { wishlist, wishlistYms, removeWish, clearWishlist } = useWishlist();
-  const { selectedCourses, scheduleYms, addCourse } = useSelectedCourses();
+export const WishlistCard = ({
+  scheduled,
+  className,
+}: {
+  /** 我的課表目前的課（最新資料），用來判斷候選課會不會衝堂。 */
+  scheduled: PartialCourse[];
+  className?: string;
+}) => {
+  const {
+    wishlist: snapshots,
+    wishlistYms,
+    removeWish,
+    updateWishes,
+    clearWishlist,
+  } = useWishlist();
+  const fresh = useFreshCourses(snapshots, wishlistYms);
+  const wishlist = fresh.courses;
+  const { scheduleYms, addCourse } = useSelectedCourses();
   const { defaultCode, displayNameOf } = useYms();
   const t = useT();
   const nameOf = (course: PartialCourse) =>
@@ -37,10 +54,10 @@ export const WishlistCard = ({ className }: { className?: string }) => {
       scheduleYms !== null && scheduleYms === wishlistYms
         ? findConflictsAgainstSchedule(
             convertCourses(wishlist),
-            convertCourses(selectedCourses),
+            convertCourses(scheduled),
           )
         : new Map<string, Set<string>>(),
-    [wishlist, wishlistYms, selectedCourses, scheduleYms],
+    [wishlist, wishlistYms, scheduled, scheduleYms],
   );
 
   const columns = useMemo(
@@ -103,6 +120,10 @@ export const WishlistCard = ({ className }: { className?: string }) => {
         ) : (
           blockedReason && <Notice tone="info">{blockedReason}</Notice>
         )}
+        <CourseChangesNotice
+          fresh={fresh}
+          onAcknowledge={() => updateWishes(wishlist)}
+        />
         <DataTable
           cardSubtitle={(course) => course.code}
           cardTitle={nameOf}
