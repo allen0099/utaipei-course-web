@@ -55,7 +55,9 @@ export const TimetablePage = () => {
         />
 
         <div className="w-full max-w-5xl overflow-x-auto rounded-lg border border-border">
-          <table className="w-full text-sm">
+          {/* 手機縮小字級與內距，讓兩個校區並排放得下。放不下時天母的時間會整欄
+              落在畫面外，剩下的節次看起來就像是博愛的時間。 */}
+          <table className="w-full text-xs sm:text-sm">
             <caption className="sr-only">
               {t(
                 "各校區每一節的上下課時間",
@@ -67,7 +69,7 @@ export const TimetablePage = () => {
                 {DEFAULT_CAMPUS_MAPPINGS.map((mapping) => (
                   <th
                     key={mapping.campus}
-                    className="px-4 py-2.5 font-medium"
+                    className="px-1 py-2.5 font-medium sm:px-4"
                     colSpan={2}
                     scope="colgroup"
                   >
@@ -92,14 +94,14 @@ export const TimetablePage = () => {
                       <th
                         key={`${mapping.campus}-label`}
                         className={clsx(
-                          "whitespace-nowrap px-4 py-2.5 text-left font-medium",
+                          "whitespace-nowrap px-1 py-2.5 text-left font-medium sm:px-4",
                           isNow && "bg-accent/10",
                         )}
                         scope="row"
                       >
                         {periodLabel(period.label, t)}
                         {isNow && (
-                          <span className="ml-2 rounded-full bg-accent px-2 py-0.5 text-xs font-normal text-white">
+                          <span className="rounded-full bg-accent px-2 py-0.5 text-xs max-sm:mt-1 max-sm:block max-sm:w-fit sm:ml-2 font-normal text-accent-foreground">
                             {t("現在", "Now")}
                           </span>
                         )}
@@ -107,7 +109,7 @@ export const TimetablePage = () => {
                       <td
                         key={`${mapping.campus}-time`}
                         className={clsx(
-                          "whitespace-nowrap px-4 py-2.5 tabular-nums",
+                          "whitespace-nowrap px-1 py-2.5 tabular-nums sm:px-4",
                           isNow && "bg-accent/10",
                         )}
                       >
