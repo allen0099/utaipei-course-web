@@ -11,7 +11,10 @@ import {
 import { useLocation, useSearchParams } from "react-router";
 import { Button, Separator, SearchField, ToggleButton } from "@heroui/react";
 import { Key } from "@react-types/shared";
-import { InformationCircleIcon } from "@heroicons/react/24/outline";
+import {
+  AdjustmentsHorizontalIcon,
+  InformationCircleIcon,
+} from "@heroicons/react/24/outline";
 
 import { PageHeader } from "@/components/page-header.tsx";
 import { SelectionBar } from "@/components/selection-bar.tsx";
@@ -44,6 +47,7 @@ import { convertCourses } from "@/utils/convert-course.ts";
 import { findConflictsAgainstSchedule } from "@/utils/schedule-conflict.ts";
 import { useSelectedCourses } from "@/contexts/selected-courses-context.tsx";
 import { useWishlist } from "@/contexts/wishlist-context.tsx";
+import { useIsMobileViewport } from "@/hooks/useIsMobileViewport.ts";
 import { useMediaQuery } from "@/hooks/useMediaQuery.ts";
 import {
   buildCatalog,
@@ -226,6 +230,13 @@ export const SearchPage = () => {
   const deferredKeyword = useDeferredValue(keyword);
   const terms = useMemo(() => parseKeyword(deferredKeyword), [deferredKeyword]);
   const isSideBySide = useMediaQuery(SIDE_BY_SIDE_QUERY);
+  // 手機把次要條件收起來，否則光是篩選列就佔滿第一個畫面，搜尋完看不到結果。
+  const isMobile = useIsMobileViewport();
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const showFilters = !isMobile || mobileFiltersOpen;
+  // 從網址帶時段進來時先展開，使用者才看得到是什麼在限制結果；之後開或關由使用者
+  // 決定，取消最後一格時不會自己收起來。
+  const [slotPanelOpen, setSlotPanelOpen] = useState(slots.size > 0);
   const { selectedCourses, scheduleYms } = useSelectedCourses();
   const { wishlist, wishlistYms } = useWishlist();
   const [year, semester] = yms.split("#");
@@ -285,7 +296,9 @@ export const SearchPage = () => {
   // 學院→科系 master data. Failures/absence (e.g. an old year without a
   // backfilled file) are non-fatal: the department selector falls back to the
   // flat teacher units below, so course search keeps working.
-  const { data: allColleges } = useFetchJson<CollegeItem[]>(
+  const { data: allColleges, loading: collegesLoading } = useFetchJson<
+    CollegeItem[]
+  >(
     yms
       ? `${siteConfig.links.github.api}/${year}/${semester}/departments.json`
       : null,
@@ -559,13 +572,15 @@ export const SearchPage = () => {
   };
 
   const activeFilterCount =
-    (collegeCode ? 1 : 0) +
-    (departmentCode ? 1 : 0) +
+    // 選了系所時學院是反推出來的，兩個算同一個條件。
+    (departmentCode || collegeCode ? 1 : 0) +
     (keyword ? 1 : 0) +
     (required ? 1 : 0) +
     (campus ? 1 : 0) +
     (slots.size > 0 ? 1 : 0) +
-    (freeOnly ? 1 : 0);
+    (freeOnly && scheduleApplies ? 1 : 0);
+  // 關鍵字一直看得到，不算在手機的「篩選」按鈕裡。
+  const hiddenFilterCount = activeFilterCount - (keyword ? 1 : 0);
 
   const schedulePreview = (
     <HoverPreview
@@ -577,6 +592,35 @@ export const SearchPage = () => {
       onClearSlots={() => setSlots(new Set())}
       onToggleSlot={toggleSlot}
     />
+  );
+
+  // 手機上收在「篩選」按鈕後面，所以跟其他次要條件一起渲染；桌機跟學年期同一列。
+  const unitFilters = (
+    <>
+      {/* 還在載入時先佔住位置，才不會載完又把旁邊的系所選單擠開。 */}
+      {(useCascade || !yms || collegesLoading) && (
+        <ItemSelector
+          className={FILTER_FIELD_CLASS}
+          items={colleges}
+          label={t("選擇學院", "College")}
+          placeholder={t("不限學院", "Any college")}
+          selectedKey={collegeCode || null}
+          onChange={onCollegeChange}
+        />
+      )}
+      <ItemSelector
+        className={FILTER_FIELD_CLASS}
+        items={departmentItems}
+        label={t("選擇系所", "Department")}
+        placeholder={
+          useCascade && !collegeCode
+            ? t("請先選擇學院", "Pick a college first")
+            : t("不限系所", "Any department")
+        }
+        selectedKey={departmentCode || null}
+        onChange={onDepartmentChange}
+      />
+    </>
   );
 
   // 已經展開到第幾筆。跟著「是哪一組篩選條件」一起存：條件一變，存的 key 就
@@ -817,28 +861,7 @@ export const SearchPage = () => {
               initialKey={yms || undefined}
               onChange={onYmsChange}
             />
-            {useCascade && (
-              <ItemSelector
-                className={FILTER_FIELD_CLASS}
-                items={colleges}
-                label={t("選擇學院", "College")}
-                placeholder={t("不限學院", "Any college")}
-                selectedKey={collegeCode || null}
-                onChange={onCollegeChange}
-              />
-            )}
-            <ItemSelector
-              className={FILTER_FIELD_CLASS}
-              items={departmentItems}
-              label={t("選擇系所", "Department")}
-              placeholder={
-                useCascade && !collegeCode
-                  ? t("請先選擇學院", "Pick a college first")
-                  : t("不限系所", "Any department")
-              }
-              selectedKey={departmentCode || null}
-              onChange={onDepartmentChange}
-            />
+            {!isMobile && unitFilters}
           </div>
           <SearchField className="w-full" value={keyword} onChange={setKeyword}>
             <SearchField.Group>
@@ -870,90 +893,117 @@ export const SearchPage = () => {
               ))}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-muted">
-                {t("必選修", "Required / elective")}
-              </span>
-              {REQUIRED_OPTIONS.map((option) => (
-                <ToggleButton
-                  key={option}
-                  isSelected={required === option}
-                  size="sm"
-                  onChange={(selected) => setRequired(selected ? option : "")}
-                >
-                  {t(option, OPTION_LABELS_EN[option] ?? option)}
-                  {hasFilter && (
-                    <span className="text-xs opacity-70 tabular-nums">
-                      {facetCounts.required[option]}
-                    </span>
-                  )}
-                </ToggleButton>
-              ))}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-muted">{t("校區", "Campus")}</span>
-              {CAMPUS_OPTIONS.map((option) => (
-                <ToggleButton
-                  key={option}
-                  isSelected={campus === option}
-                  size="sm"
-                  onChange={(selected) => setCampus(selected ? option : "")}
-                >
-                  {t(option, OPTION_LABELS_EN[option] ?? option)}
-                  {hasFilter && (
-                    <span className="text-xs opacity-70 tabular-nums">
-                      {facetCounts.campus[option]}
-                    </span>
-                  )}
-                </ToggleButton>
-              ))}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <ToggleButton
-                // 沒有可比對的課表時這個條件什麼都不會濾掉，與其讓它看起來
-                // 有作用，不如直接停用。
-                isDisabled={!scheduleApplies}
-                isSelected={freeOnly && scheduleApplies}
+            {isMobile && (
+              <Button
+                aria-expanded={mobileFiltersOpen}
+                className="ml-auto"
                 size="sm"
-                onChange={setFreeOnly}
+                variant="secondary"
+                onPress={() => setMobileFiltersOpen((open) => !open)}
               >
-                {t("只顯示不衝堂", "No time conflicts only")}
-              </ToggleButton>
-              {slots.size > 0 && (
-                <ToggleButton
-                  isSelected={strictTime}
-                  size="sm"
-                  onChange={setStrictTime}
-                >
-                  {t(
-                    "每一節都在所選時段內",
-                    "Every period within the selected slots",
-                  )}
-                </ToggleButton>
-              )}
-            </div>
-
-            <label className="flex items-center gap-2">
-              <span className="text-muted">{t("排序", "Sort by")}</span>
-              <select
-                className="rounded-lg border border-border bg-surface px-2 py-1 text-sm"
-                value={sortKey}
-                onChange={(event) => setSortKey(event.target.value as SortKey)}
-              >
-                {SORT_OPTIONS.map((option) => (
-                  <option key={option.key} value={option.key}>
-                    {t(option.label, option.labelEn)}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            {activeFilterCount > 0 && (
-              <Button size="sm" variant="ghost" onPress={clearFilters}>
-                {t("清除全部條件", "Clear all filters")}
+                <AdjustmentsHorizontalIcon className="size-4" />
+                {hiddenFilterCount > 0
+                  ? t(
+                      `篩選（${hiddenFilterCount}）`,
+                      `Filters (${hiddenFilterCount})`,
+                    )
+                  : t("篩選", "Filters")}
               </Button>
+            )}
+
+            {showFilters && (
+              <>
+                {isMobile && unitFilters}
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-muted">
+                    {t("必選修", "Required / elective")}
+                  </span>
+                  {REQUIRED_OPTIONS.map((option) => (
+                    <ToggleButton
+                      key={option}
+                      isSelected={required === option}
+                      size="sm"
+                      onChange={(selected) =>
+                        setRequired(selected ? option : "")
+                      }
+                    >
+                      {t(option, OPTION_LABELS_EN[option] ?? option)}
+                      {hasFilter && (
+                        <span className="text-xs opacity-70 tabular-nums">
+                          {facetCounts.required[option]}
+                        </span>
+                      )}
+                    </ToggleButton>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-muted">{t("校區", "Campus")}</span>
+                  {CAMPUS_OPTIONS.map((option) => (
+                    <ToggleButton
+                      key={option}
+                      isSelected={campus === option}
+                      size="sm"
+                      onChange={(selected) => setCampus(selected ? option : "")}
+                    >
+                      {t(option, OPTION_LABELS_EN[option] ?? option)}
+                      {hasFilter && (
+                        <span className="text-xs opacity-70 tabular-nums">
+                          {facetCounts.campus[option]}
+                        </span>
+                      )}
+                    </ToggleButton>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <ToggleButton
+                    // 沒有可比對的課表時這個條件什麼都不會濾掉，與其讓它看起來
+                    // 有作用，不如直接停用。
+                    isDisabled={!scheduleApplies}
+                    isSelected={freeOnly && scheduleApplies}
+                    size="sm"
+                    onChange={setFreeOnly}
+                  >
+                    {t("只顯示不衝堂", "No time conflicts only")}
+                  </ToggleButton>
+                  {slots.size > 0 && (
+                    <ToggleButton
+                      isSelected={strictTime}
+                      size="sm"
+                      onChange={setStrictTime}
+                    >
+                      {t(
+                        "每一節都在所選時段內",
+                        "Every period within the selected slots",
+                      )}
+                    </ToggleButton>
+                  )}
+                </div>
+
+                <label className="flex items-center gap-2">
+                  <span className="text-muted">{t("排序", "Sort by")}</span>
+                  <select
+                    className="rounded-lg border border-border bg-surface px-2 py-1 text-sm"
+                    value={sortKey}
+                    onChange={(event) =>
+                      setSortKey(event.target.value as SortKey)
+                    }
+                  >
+                    {SORT_OPTIONS.map((option) => (
+                      <option key={option.key} value={option.key}>
+                        {t(option.label, option.labelEn)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                {activeFilterCount > 0 && (
+                  <Button size="sm" variant="ghost" onPress={clearFilters}>
+                    {t("清除全部條件", "Clear all filters")}
+                  </Button>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -961,13 +1011,13 @@ export const SearchPage = () => {
 
         <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_19rem] xl:items-start xl:gap-6">
           <div className="min-w-0">
-            {/* 窄螢幕放不下並排的兩欄，迷你課表收進可展開的區塊；有時段條件時
-                預設展開，否則使用者看不到是什麼在限制結果。只渲染其中一份
+            {/* 窄螢幕放不下並排的兩欄，迷你課表收進可展開的區塊。只渲染其中一份
                 （見 useMediaQuery），兩份同時存在的話 aria-live 會念兩次。 */}
-            {!isSideBySide && yms && (
+            {!isSideBySide && yms && showFilters && (
               <details
                 className="mb-4 rounded-lg border border-border"
-                open={slots.size > 0}
+                open={slotPanelOpen}
+                onToggle={(event) => setSlotPanelOpen(event.currentTarget.open)}
               >
                 <summary className="cursor-pointer px-4 py-2.5 text-sm font-medium">
                   {t("我的課表與時段篩選", "My schedule & time filter")}
