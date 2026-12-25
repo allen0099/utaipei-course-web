@@ -7,6 +7,7 @@ import {
   CourseIcon,
   GraduationIcon,
   MapIcon,
+  OpenDoorIcon,
   ProfileIcon,
   TimeIcon,
 } from "@/components/svgIcon.tsx";
@@ -77,7 +78,7 @@ const functions: Array<Functions> = [
     title: "尋找空教室",
     titleEn: "Find Free Rooms",
     href: "/schedules/free-rooms",
-    icon: <ClassroomIcon className="text-4xl" size={48} />,
+    icon: <OpenDoorIcon className="text-4xl" size={48} />,
     description: "找出某個時段沒有排課的教室",
     descriptionEn: "Rooms with no class in a given time slot",
   },
