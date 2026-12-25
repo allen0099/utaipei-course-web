@@ -5,6 +5,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
@@ -70,7 +71,28 @@ export const WishlistProvider = ({ children }: { children: ReactNode }) => {
 
   const wishlistYms = Object.keys(map).length === 0 ? null : storedYms;
 
+  // 跨分頁同步，與 selected-courses-context 同一套做法，理由見那邊的註解。
+  const syncedMap = useRef(map);
+
   useEffect(() => {
+    const onStorage = ({ key }: StorageEvent) => {
+      if (key !== null && key !== STORAGE_KEY && key !== YMS_STORAGE_KEY) {
+        return;
+      }
+
+      syncedMap.current = loadMap();
+      setMap(syncedMap.current);
+      setStoredYms(loadYms());
+    };
+
+    window.addEventListener("storage", onStorage);
+
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
+  useEffect(() => {
+    if (map === syncedMap.current) return;
+
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(map));
     } catch {
