@@ -241,7 +241,9 @@ export default function IndexPage() {
           )}
           {loading ? (
             <LoadingState
-              className="py-6"
+              // 跟收合後的公告（max-h-56 加一顆按鈕）一樣高，載入後才不會把下面
+              // 的功能入口推走。
+              className="min-h-68 md:min-h-67"
               label={t("校園公告", "announcements")}
             />
           ) : error ? (

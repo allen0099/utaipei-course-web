@@ -1,5 +1,6 @@
 import { Key } from "@react-types/shared";
 import { useEffect, useMemo, useRef, useState } from "react";
+import clsx from "clsx";
 
 import { YearSemesterItem, YmsCache } from "@/interfaces/globals.ts";
 import { siteConfig } from "@/config/site.ts";
@@ -113,7 +114,13 @@ export const YmsSelector = ({
   }
 
   if (loading) {
-    return <LoadingState label={t("學年度", "semesters")} />;
+    // 高度跟載入後的選單一樣（手機的輸入框字級較大），下面的內容才不會被推開。
+    return (
+      <LoadingState
+        className={clsx("min-h-16 md:min-h-15", className)}
+        label={t("學年度", "semesters")}
+      />
+    );
   }
 
   // YmsSelector is ItemSelector plus a fetch — the ComboBox tree lives in one
